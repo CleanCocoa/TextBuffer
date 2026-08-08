@@ -62,6 +62,16 @@ If the project is known, include `--project` so recipients can filter and priori
 3. **What's next** (if applicable) — the immediate next step or who's unblocked.
 4. **Blockers** (if any) — what you're stuck on and what you need.
 
+### Cite the real commit hash
+
+When you report completed work, cite the actual commit hash and confirm it exists before sending:
+
+```bash
+git rev-parse <hash>
+```
+
+The recipient clears the task from its queue only on seeing the real commit, so a missing or placeholder hash leaves it blocked — or worse, closing the task on your unverified word. Commit first, then report the hash.
+
 ### Keep it short
 
 The reader can inspect the actual changes in git or on the filesystem. Your job is to tell them *what happened* and *what it means*, not to replay every step. Two to five lines is typical.

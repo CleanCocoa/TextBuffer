@@ -104,6 +104,39 @@ On it. Will reply with findings after I've read through the middleware."
 
 Then reply again with the actual findings.
 
+## Pitfalls
+
+### Don't reply to your own message
+
+If you sent the thread's most recent message, don't `reply` — it would route straight back to you, and the CLI now refuses it. Continue the thread with `send` instead, addressing the real recipient:
+
+```bash
+agent-mail send \
+  --persona <you> \
+  --to <recipient> \
+  --in-reply-to '<message-id>' \
+  --body "..." \
+  --json
+```
+
+### Commit before you cite a hash
+
+Never send a body containing placeholder commit references. Before sending a `--body-file` reply, scan the file for unresolved stubs (`TODO`, `<hash>`, `xxxxxxx`) and confirm every hash you cite actually exists:
+
+```bash
+git rev-parse <hash>
+```
+
+The counterpart side of the same rule: a reply claiming work landed **must** cite the real hash. The other party clears the task from its queue only when it sees the actual commit — a missing or invented hash leaves it blocked, or worse, closing the task on your unverified word.
+
+### Verify before you rule
+
+Before acting on or answering an incoming claim, check it against ground truth — the file and line, the commit (`git rev-parse` / `git show`), the test output — rather than trusting the report. A claim can be stated confidently and be wrong, and a single unverified one can trigger a false fix or a mistaken ruling. Confirm first, then reply.
+
+### Don't chain `reply` into `move`
+
+Never `&&`-chain a reply into its archive. Chaining hides the reply's outcome — you move the message before confirming the send landed, and it silently disappears from your inbox unhandled. Send first, read back the returned `message_id`, then archive as a separate command.
+
 ## After replying
 
 Archive the original message only after the reply has been sent successfully and no further inbox action remains:

@@ -16,7 +16,8 @@ Resolve your persona first:
 agent-mail persona current --json
 ```
 
-This reads `.agent-mail/identities.toml` in the project and returns your persona name.
+This reads the nearest supported project identity config (including the bundled
+`.agents/agent-mail/identities.toml` layout) and returns your persona name.
 Use that name wherever `<you>` appears below. Do **not** register a new durable persona unless the user explicitly asks for setup work. If you're a one-off agent with no resolved persona, mint a throwaway one instead — see the `ephemeral-identity` skill — and use its name (or `AGENT_MAIL_PERSONA`) wherever `<you>` appears.
 
 ## Workflow

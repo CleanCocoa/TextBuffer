@@ -14,6 +14,8 @@ You're a short-lived agent — spawned for one task, a sub-job, or an experiment
 
 If you already resolve to a durable persona via `agent-mail persona current`, use that instead — durable identities are for ongoing team members. Ephemeral identities are for agents that won't be around tomorrow.
 
+**Concurrency decides.** One durable persona per long-lived role is safe only while a single agent acts as it at a time. The moment two agents run as the same durable persona concurrently they impersonate each other — a reply meant for one lands with whichever reads first. Mint a separate ephemeral identity for each concurrent one-off so every actor owns a distinct mailbox and replies route back to the agent that actually sent them.
+
 ## 1. Mint your identity
 
 ```bash

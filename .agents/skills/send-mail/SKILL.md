@@ -25,6 +25,8 @@ agent-mail persona current --json
 
 Do **not** register a new durable persona unless the user explicitly asks for setup work. If you're a one-off agent with no resolved persona, mint a throwaway one instead — see the `ephemeral-identity` skill — and use its name as `<you>`.
 
+**One actor per identity.** A durable persona is safe only when at most one agent acts as it at a time. Two concurrent subagents sending as the same durable persona impersonate each other, and replies route to whichever reads first. Reserve a durable persona for a single long-lived role; give concurrent one-offs their own ephemeral identities instead.
+
 If the recipient is unclear, discover likely personas first:
 
 ```bash
