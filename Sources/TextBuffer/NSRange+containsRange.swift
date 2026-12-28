@@ -4,7 +4,7 @@ import Foundation
 
 extension NSRange {
     @usableFromInline
-    var hasValidValues: Bool { location >= 0 && length >= 0 }
+    var hasValidValues: Bool { location >= 0 && length >= 0 && length <= Int.max - location }
 
     /// - Returns: Whether `other` is fully contained in the receiver.
     @inlinable @inline(__always)

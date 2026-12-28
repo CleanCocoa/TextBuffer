@@ -167,3 +167,28 @@ extension EditorResilienceTests {
         XCTAssertEqual(value.content, "")
     }
 }
+
+extension EditorResilienceTests {
+    @MainActor
+    func testRange_HalfSurrogateReadsAndInvalidBounds() throws {
+        try check(MutableStringBuffer("a🎉b"))
+        try check(RopeBuffer("a🎉b"))
+        #if os(macOS)
+        let view = NSTextView(frame: .zero)
+        view.string = "a🎉b"
+        try check(NSTextViewBuffer(textView: view))
+        #endif
+        func check<B: Buffer>(_ base: B) throws where B.Range == NSRange, B.Content == String {
+            for at in [1, 2] {
+                XCTAssertEqual(try base.content(in: NSRange(location: at, length: 1)), "🎉")
+            }
+            for bad in [NSRange(location: 1, length: -1), NSRange(location: -1, length: 0),
+                        NSRange(location: 5, length: 0), NSRange(location: NSNotFound, length: 1),
+                        NSRange(location: 1, length: Int.max)] {
+                XCTAssertThrowsError(try base.content(in: bad))
+                XCTAssertThrowsError(try base.delete(in: bad))
+                XCTAssertEqual(base.content, "a🎉b")
+            }
+        }
+    }
+}

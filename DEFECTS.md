@@ -223,3 +223,7 @@ No `Added` section: `RopeBuffer: CustomStringConvertible` (`98b5a35`) and the pu
 ### DEF-019: Errors strand undo groups — `fixed`
 
 At 4f23168, reject an out-of-range auto-edit after undo, then type and undo again. The rejected operation left grouping open, redo survived the new edit and undo left "ok?" instead of "ok". Throwing after inserting "a" also stranded that edit in both log owners. EditorResilienceTests reproduced 14 assertion failures across two tests. Finish automatic groups on every exit and preserve completed operations when an explicit group throws. Discard empty failed groups to preserve redo. Successful explicit empty groups keep their prior behavior.
+
+### DEF-020: An overflowing NSRange traps at the throwing buffer boundary — `fixed`
+
+At dfa3260, testRange_HalfSurrogateReadsAndInvalidBounds exited with signal 5 on extreme bounds. Containment added location and length, and the error description independently repeated the addition. Reject an unrepresentable end before arithmetic and print start and length when the end cannot be represented. Keep TextRope's deliberate preconditions.
