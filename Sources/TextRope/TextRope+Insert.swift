@@ -196,7 +196,9 @@ extension TextRope {
         }
 
         node.chunk.insert(contentsOf: content, at: insertIdx)
-        node.summary = Summary.of(node.chunk)
+        // Bytes, UTF-16 units and LF bytes are additive even when the
+        // insertion joins adjacent graphemes. Splits rebuild their own summaries.
+        node.summary.add(Summary.of(content))
     }
 
     private func updateSummary(_ node: Node) {

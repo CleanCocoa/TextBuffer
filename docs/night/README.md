@@ -38,3 +38,9 @@ The 50 MB standalone fixture measured ~7 µs both freshly assigned and after one
 At 20/40/80/160 KB, five rounds × 128 calls on the same edited views gave snapshot medians 4.83/5.77/7.57/12.17 µs and proxy medians 6.44/6.46/6.22/6.30 µs. Both returned length 5 throughout. Reject 32,768 units because it slows 40 KB. Choose 65,536 UTF-16 units (about 74 KB here). This is a crossover on this machine and corpus. The regression test uses a projected subclass above the threshold.
 
 [Threshold matrix](threshold.csv) passed the full release gate. Retain the existing wordRange signature with a concrete implementation. 10 KB 4.47 µs (flat), 1 MB 6.57 µs (9.6×), 50 MB 8.13 µs (697×). Rope 1 MB delete varied by 20% with overlapping ranges and no change in its code path. Recheck on the next matrix.
+
+## Rope insertion
+
+A temporary release probe spliced alternating a/b at the end of a 1,890-byte mixed leaf (3 rounds × 5,000). Control length 14–15 ns, splice 142–181 ns, splice and full summary 4,226–5,273 ns, splice and inserted summary 154–170 ns. The leaf rescan dominates. Count only inserted content. LF bytes and both encoded lengths compose even when graphemes join. Check all existing summary, seam, stress and COW tests and the whole matrix.
+
+[Delta matrix](insert.csv) versus threshold. All nine typing medians improved 1.22–1.36× with non-overlapping spreads, group 1.22×, redo 1.21×. Keep. The isolated leaf result overpredicted the gain. The splice also reads chunk.utf16.count for an end comparison even though the node already stores this number. Test that independently.
