@@ -119,3 +119,51 @@ extension EditorResilienceTests {
     }
 }
 #endif
+
+extension EditorResilienceTests {
+    @MainActor
+    func testRejectedEdit_PreservesRedoAndNextGroup() throws {
+        for kind in 0..<4 {
+            let editor = TransferableUndoable(RopeBuffer("ok"))
+            try editor.insert("!", at: 2)
+            editor.undo()
+            let bad = NSRange(location: 3, length: 1)
+            do {
+                switch kind {
+                case 0: try editor.insert("x", at: -1)
+                case 1: try editor.delete(in: bad)
+                case 2: try editor.replace(range: bad, with: "")
+                default: try editor.modifying(affectedRange: bad) { XCTFail() }
+                }
+                XCTFail("accepted invalid range")
+            } catch {
+                XCTAssertEqual(error.label, "out of range")
+            }
+            XCTAssertFalse(editor.log.isGrouping)
+            XCTAssertTrue(editor.canRedo)
+            try editor.insert("?", at: 2)
+            XCTAssertFalse(editor.canRedo)
+            editor.undo()
+            XCTAssertEqual(editor.content, "ok")
+        }
+    }
+
+    @MainActor
+    func testThrowingGroup_KeepsCompletedEditsUndoable() throws {
+        enum Stop: Error { case now }
+        let editor = TransferableUndoable(MutableStringBuffer(""))
+        XCTAssertThrowsError(try editor.undoGrouping {
+            try editor.insert("a", at: 0)
+            throw Stop.now
+        })
+        editor.undo()
+        XCTAssertEqual(editor.content, "")
+        var value = SendableRopeBuffer()
+        XCTAssertThrowsError(try value.undoGrouping {
+            try $0.insert("a", at: 0)
+            throw Stop.now
+        })
+        value.undo()
+        XCTAssertEqual(value.content, "")
+    }
+}

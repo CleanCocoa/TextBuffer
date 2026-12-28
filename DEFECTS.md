@@ -217,3 +217,9 @@ No `Added` section: `RopeBuffer: CustomStringConvertible` (`98b5a35`) and the pu
 - ~~`testConsecutiveRoundTripsAreIdempotent` (`RopeTransferIntegrationTests.swift:126-143`) round-trips the same unmutated buffer thrice instead of chaining receiver into the next pass (spec `rope-transfer-convergence/spec.md:74-76`). Assigned to `fix-rope-cow-and-equality-coverage` per the 2026-08-01 decisions.~~ Fixed 2026-08-03 (`46ee53f`): each pass now chains the previous receiver; green on HEAD as predicted, plus redo/undo on the final receiver.
 - `Node+Split.swift:71` doc comment misstates the fallback's trigger (fires on plain `\r\n` at width-1 windows, not just degenerate ZWJ chains) and omits the oversized-right-chunk residue.
 - `RopeBufferDriftTests.swift:49` `MARK: - Delete` sits above the insert-with-selection tests.
+
+## Editor stress review (2026-12-28)
+
+### DEF-019: Errors strand undo groups — `fixed`
+
+At 4f23168, reject an out-of-range auto-edit after undo, then type and undo again. The rejected operation left grouping open, redo survived the new edit and undo left "ok?" instead of "ok". Throwing after inserting "a" also stranded that edit in both log owners. EditorResilienceTests reproduced 14 assertion failures across two tests. Finish automatic groups on every exit and preserve completed operations when an explicit group throws. Discard empty failed groups to preserve redo. Successful explicit empty groups keep their prior behavior.

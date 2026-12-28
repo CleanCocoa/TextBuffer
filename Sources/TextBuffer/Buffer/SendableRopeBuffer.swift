@@ -176,9 +176,14 @@ public struct SendableRopeBuffer: TextBuffer, TextAnalysisCapable, Sendable {
 extension SendableRopeBuffer {
     public mutating func undoGrouping<T>(actionName: String? = nil, _ block: (inout Self) throws -> T) rethrows -> T {
         log.beginUndoGroup(selectionBefore: selectedRange, actionName: actionName)
-        let result = try block(&self)
-        log.endUndoGroup(selectionAfter: selectedRange)
-        return result
+        do {
+            let result = try block(&self)
+            log.endUndoGroup(selectionAfter: selectedRange)
+            return result
+        } catch {
+            log.finishEdit(selectionAfter: selectedRange)
+            throw error
+        }
     }
 
     public mutating func beginUndoGroup(actionName: String? = nil) {
