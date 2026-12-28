@@ -189,7 +189,7 @@ extension TextRope {
     private func spliceIntoLeaf(_ node: Node, at utf16Offset: Int, content: String) {
         let utf16View = node.chunk.utf16
         let insertIdx: String.Index
-        if utf16Offset >= node.chunk.utf16.count {
+        if utf16Offset >= node.summary.utf16 {
             insertIdx = node.chunk.endIndex
         } else {
             insertIdx = utf16View.index(utf16View.startIndex, offsetBy: utf16Offset)
