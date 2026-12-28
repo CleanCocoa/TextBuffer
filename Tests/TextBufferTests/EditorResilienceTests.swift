@@ -192,3 +192,29 @@ extension EditorResilienceTests {
         }
     }
 }
+
+extension EditorResilienceTests {
+    @MainActor
+    func testInverse_PartialCluster_RestoresOnlyRemovedUnits() throws {
+        let accent = NSRange(location: 1, length: 1)
+        let editor = TransferableUndoable(RopeBuffer("e\u{301}\r\n"))
+        try editor.delete(in: accent)
+        XCTAssertEqual(editor.content, "e\r\n")
+        editor.undo()
+        XCTAssertEqual(Array(editor.content.utf16), [101, 769, 13, 10])
+
+        let cr = NSRange(location: 0, length: 1)
+        let string = TransferableUndoable(MutableStringBuffer("\r\n"))
+        try string.replace(range: cr, with: "x")
+        XCTAssertEqual(string.content, "x\n")
+        string.undo()
+        XCTAssertEqual(string.content, "\r\n")
+        string.redo()
+        XCTAssertEqual(string.content, "x\n")
+
+        let foundation = Undoable(MutableStringBuffer("e\u{301}"))
+        try foundation.delete(in: accent)
+        foundation.undo()
+        XCTAssertEqual(Array(foundation.content.utf16), [101, 769])
+    }
+}

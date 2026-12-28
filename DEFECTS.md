@@ -227,3 +227,7 @@ At 4f23168, reject an out-of-range auto-edit after undo, then type and undo agai
 ### DEF-020: An overflowing NSRange traps at the throwing buffer boundary — `fixed`
 
 At dfa3260, testRange_HalfSurrogateReadsAndInvalidBounds exited with signal 5 on extreme bounds. Containment added location and length, and the error description independently repeated the addition. Reject an unrepresentable end before arithmetic and print start and length when the end cannot be represented. Keep TextRope's deliberate preconditions.
+
+### DEF-021: Undo duplicates the base of a combining sequence — `fixed`
+
+At 9e5f33, deleting only U+0301 from a decomposed e and undoing returned UTF-16 [101, 101, 769] instead of [101, 769]. Reproduced in both Undoable and TransferableUndoable. The old payload came from a composed-sequence read. When the read expands, extract the requested span for replay, leaving public reads unchanged. See testInverse_PartialCluster_RestoresOnlyRemovedUnits.

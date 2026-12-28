@@ -26,3 +26,5 @@ Run the locked release suite with EDITOR_MEMORY=1. EditorResilienceTests uses se
 DEF-019 reproduced and fixed after 14 failed assertions. Next investigate partial UTF-16 ranges.
 
 DEF-020 covers invalid reads and deletes, including NSNotFound and an overflowing end. Both single-unit reads of the split emoji must return the entire emoji on all three bases. Next profile view word lookup.
+
+DEF-021 fixed partial-cluster inverses. The slow fallback can copy a whole non-rope String for a partial cluster. Split-surrogate mutation policy remains a separate question because Swift String cannot store isolated halves.

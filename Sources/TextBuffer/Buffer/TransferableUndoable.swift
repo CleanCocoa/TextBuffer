@@ -71,7 +71,7 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
         defer {
             if needsAutoGroup { log.finishEdit(selectionAfter: base.selectedRange) }
         }
-        let oldContent = try base.content(in: deletedRange)
+        let oldContent = try base.contentForUndo(in: deletedRange)
         try base.delete(in: deletedRange)
         log.record(BufferOperation(kind: .delete(range: deletedRange, deletedContent: oldContent)))
     }
@@ -84,7 +84,7 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
         defer {
             if needsAutoGroup { log.finishEdit(selectionAfter: base.selectedRange) }
         }
-        let oldContent = try base.content(in: replacementRange)
+        let oldContent = try base.contentForUndo(in: replacementRange)
         try base.replace(range: replacementRange, with: content)
         log.record(BufferOperation(kind: .replace(range: replacementRange, oldContent: oldContent, newContent: content)))
     }
@@ -97,7 +97,7 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
         defer {
             if needsAutoGroup { log.finishEdit(selectionAfter: base.selectedRange) }
         }
-        let oldContent = try base.content(in: affectedRange)
+        let oldContent = try base.contentForUndo(in: affectedRange)
         let oldLength = base.range.length
         let result = try base.modifying(affectedRange: affectedRange, block)
         let newLength = base.range.length
@@ -105,7 +105,7 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
         let newAffectedLength = affectedRange.length + lengthDelta
         let newContent: String
         do {
-            newContent = try base.content(in: NSRange(location: affectedRange.location, length: newAffectedLength))
+            newContent = try base.contentForUndo(in: NSRange(location: affectedRange.location, length: newAffectedLength))
         } catch {
             preconditionFailure("TransferableUndoable invariant violated: failed to read back modified range — \(error)")
         }

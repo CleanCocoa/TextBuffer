@@ -147,7 +147,7 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
         guard let undoManager
         else { preconditionFailure("Undoable buffer used without UndoManager") }
 
-        let oldContent = try base.content(in: deletedRange)
+        let oldContent = try base.contentForUndo(in: deletedRange)
         let oldSelection = self.isRestoringSelection ? base.selectedRange : nil
 
         try base.delete(in: deletedRange)
@@ -168,7 +168,7 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
         guard let undoManager
         else { preconditionFailure("Undoable buffer used without UndoManager") }
 
-        let oldContent = try base.content(in: replacementRange)
+        let oldContent = try base.contentForUndo(in: replacementRange)
         let oldSelection = self.isRestoringSelection ? base.selectedRange : nil
 
         try base.replace(range: replacementRange, with: content)
@@ -283,5 +283,19 @@ extension Undoable {
         assert(undoManager != nil,
                "Undoable buffer used without UndoManager")
         undoManager?.redo()
+    }
+}
+
+extension Buffer where Range == NSRange {
+    /// Public reads expand to composed sequences. Replay must insert only
+    /// what was removed, even for an edit of one combining mark.
+    func contentForUndo(in span: NSRange) throws(BufferAccessFailure) -> Content {
+        let expanded = try content(in: span)
+        guard expanded.length != span.length, Content.self == String.self else { return expanded }
+        if let buffer = self as? RopeBuffer {
+            return buffer.rope.content(in: span.location..<span.endLocation) as! Content
+        }
+        let source = content as! String
+        return (source as NSString).substring(with: span) as! Content
     }
 }
