@@ -40,8 +40,15 @@ extension TextRope {
         let startIdx = utf16View.index(utf16View.startIndex, offsetBy: localStart)
         let endIdx = utf16View.index(utf16View.startIndex, offsetBy: localEnd)
 
-        node.chunk.removeSubrange(startIdx..<endIdx)
-        node.summary = Summary.of(node.chunk)
+        // A single BMP scalar has an independent byte and LF contribution.
+        // Leave partial surrogate pairs on the general mutation path.
+        if localEnd - localStart == 1, let scalar = Unicode.Scalar(utf16View[startIdx]) {
+            node.summary.subtract(Summary.of(String(scalar)))
+            node.chunk.removeSubrange(startIdx..<endIdx)
+        } else {
+            node.chunk.removeSubrange(startIdx..<endIdx)
+            node.summary = Summary.of(node.chunk)
+        }
 
         return node.chunk.utf8.count < Node.minChunkUTF8
     }

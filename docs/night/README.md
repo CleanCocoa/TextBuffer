@@ -46,3 +46,5 @@ A temporary release probe spliced alternating a/b at the end of a 1,890-byte mix
 [Delta matrix](insert.csv) versus threshold. All nine typing medians improved 1.22–1.36× with non-overlapping spreads, group 1.22×, redo 1.21×. Keep. The isolated leaf result overpredicted the gain. The splice also reads chunk.utf16.count for an end comparison even though the node already stores this number. Test that independently.
 
 [Cached count](count.csv) compared with insert. Start 2.05–2.58× faster, end 1.98–6.64× faster with disjoint ranges. Middle is flat because it still traverses UTF-16 for the insertion index. Keep. Undo remains 4.84 µs per step. The symmetric delete path still scans an entire leaf to summarize it after a one-unit edit. Try subtracting a single BMP scalar, retaining the general path for surrogate halves and larger edits.
+
+[Single-scalar delete](scalar.csv) versus cached count. Undo 4.84 → 4.45 µs (1.09×), disjoint rounds, unchanged larger deletion path. Retain. A separate duplicate traversal remains in delete: start and end both advance from the beginning of the leaf. Try advancing from the already located start.
