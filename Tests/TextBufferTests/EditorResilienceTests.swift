@@ -218,3 +218,19 @@ extension EditorResilienceTests {
         XCTAssertEqual(Array(foundation.content.utf16), [101, 769])
     }
 }
+
+#if os(macOS)
+extension EditorResilienceTests {
+    @MainActor
+    func testWordRange_ViewAndCustomContent() throws {
+        final class Projected: NSTextViewBuffer {
+            override var content: String { "a bcd" + String(repeating: " ", count: 70_000) }
+        }
+        let view = NSTextView(frame: .zero)
+        view.string = "abc d" + String(repeating: " ", count: 70_000)
+        let point = NSRange(location: 0, length: 0)
+        XCTAssertEqual(try NSTextViewBuffer(textView: view).wordRange(for: point), NSRange(location: 0, length: 3))
+        XCTAssertEqual(try Projected(textView: view).wordRange(for: point), NSRange(location: 0, length: 1))
+    }
+}
+#endif

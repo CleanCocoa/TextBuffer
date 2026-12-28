@@ -28,3 +28,13 @@ DEF-019 reproduced and fixed after 14 failed assertions. Next investigate partia
 DEF-020 covers invalid reads and deletes, including NSNotFound and an overflowing end. Both single-unit reads of the split emoji must return the entire emoji on all three bases. Next profile view word lookup.
 
 DEF-021 fixed partial-cluster inverses. The slow fallback can copy a whole non-rope String for a partial cluster. Split-surrogate mutation policy remains a separate question because Swift String cannot store isolated halves.
+
+## Word search on the view
+
+The 50 MB standalone fixture measured ~7 µs both freshly assigned and after one insert/delete. Repeating inside the actual benchmark after all edits reproduced the cost. Temporary release instrumentation ran eight queries per mode in each round. Public lookup took 5.39–6.42 ms per call. Bridging content to NSString and reading length alone took 5.46–6.17 ms. Running computeWordRange directly on the storage proxy took 9.11–10.94 µs. The source of the cost is the full-content conversion in that state. Use the existing wordRange requirement directly on the view, preserving the previous content path for subclasses. Check the full matrix before retaining.
+
+[Always use storage](view.csv) rejected. 50 MB word lookup improved 710×, 1 MB improved 9.4×, but 10 KB regressed from 4.46 to 6.59 µs. A provisional threshold of 32,768 UTF-16 units keeps small snapshots. Measure intermediate documents.
+
+At 20/40/80/160 KB, five rounds × 128 calls on the same edited views gave snapshot medians 4.83/5.77/7.57/12.17 µs and proxy medians 6.44/6.46/6.22/6.30 µs. Both returned length 5 throughout. Reject 32,768 units because it slows 40 KB. Choose 65,536 UTF-16 units (about 74 KB here). This is a crossover on this machine and corpus. The regression test uses a projected subclass above the threshold.
+
+[Threshold matrix](threshold.csv) passed the full release gate. Retain the existing wordRange signature with a concrete implementation. 10 KB 4.47 µs (flat), 1 MB 6.57 µs (9.6×), 50 MB 8.13 µs (697×). Rope 1 MB delete varied by 20% with overlapping ranges and no change in its code path. Recheck on the next matrix.
