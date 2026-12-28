@@ -239,3 +239,7 @@ At 8c89aaa, insert x at offset 2 in a🎉b. The rope correctly rounds down to 1 
 ### DEF-023: Replacing the final trail surrogate traps — `fixed`
 
 At c63f4df, replace 2..<3 in a🎉 with x. Swift removes both units, then the insert precondition traps with offset 2 out of range 0...1. After checking the original bounds, use the post-delete end when the original position no longer exists. testTrailingSurrogateAtEnd_ReplacementCanComplete now expects ax. All previously successful placements are unchanged.
+
+### DEF-024: Split-surrogate deletes and replacements replay at the requested offset — `fixed`
+
+At c63f4df, delete the trailing half of 🎉 in a🎉b. Undo yielded ab🎉. Replacing the same span with x produced abx by the specified delete-then-insert order, but redo gave abx🎉. An empty replacement range between the halves duplicated x on redo. Six red assertions in testHalfSurrogateEdits_ReplayActualRopeSpan. ReplaySpan rounds both ends down as the rope does and preserves the intervening BMP scalar when the subsequent insert steps past it.

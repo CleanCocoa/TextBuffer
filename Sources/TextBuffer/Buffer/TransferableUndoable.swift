@@ -71,9 +71,10 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
         defer {
             if needsAutoGroup { log.finishEdit(selectionAfter: base.selectedRange) }
         }
-        let oldContent = try base.contentForUndo(in: deletedRange)
+        let replay = ReplaySpan(deletedRange, on: base, replacing: false)
+        let oldContent = try base.contentForUndo(in: replay.range)
         try base.delete(in: deletedRange)
-        log.record(BufferOperation(kind: .delete(range: deletedRange, deletedContent: oldContent)))
+        log.record(BufferOperation(kind: .delete(range: replay.range, deletedContent: oldContent)))
     }
 
     public func replace(range replacementRange: NSRange, with content: String) throws(BufferAccessFailure) {
@@ -84,9 +85,10 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
         defer {
             if needsAutoGroup { log.finishEdit(selectionAfter: base.selectedRange) }
         }
-        let oldContent = try base.contentForUndo(in: replacementRange)
+        let replay = ReplaySpan(replacementRange, on: base, replacing: true)
+        let oldContent = try base.contentForUndo(in: replay.range)
         try base.replace(range: replacementRange, with: content)
-        log.record(BufferOperation(kind: .replace(range: replacementRange, oldContent: oldContent, newContent: content)))
+        log.record(BufferOperation(kind: .replace(range: replay.range, oldContent: oldContent, newContent: replay.retainedPrefix + content)))
     }
 
     public func modifying<T>(affectedRange: NSRange, _ block: () -> T) throws(BufferAccessFailure) -> T {

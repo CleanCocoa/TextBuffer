@@ -125,9 +125,10 @@ public struct SendableRopeBuffer: TextBuffer, TextAnalysisCapable, Sendable {
             log.beginUndoGroup(selectionBefore: selectedRange)
         }
 
-        let oldContent = rope.content(in: deletedRange.location ..< deletedRange.endLocation)
+        let replay = ReplaySpan(deletedRange, rope: rope, replacing: false)
+        let oldContent = rope.content(in: replay.range)
         rope.delete(in: deletedRange.location ..< deletedRange.endLocation)
-        log.record(BufferOperation(kind: .delete(range: deletedRange, deletedContent: oldContent)))
+        log.record(BufferOperation(kind: .delete(range: replay.range, deletedContent: oldContent)))
 
         self.selectedRange.subtract(deletedRange)
 
@@ -149,9 +150,10 @@ public struct SendableRopeBuffer: TextBuffer, TextAnalysisCapable, Sendable {
             log.beginUndoGroup(selectionBefore: selectedRange)
         }
 
-        let oldContent = rope.content(in: replacementRange.location ..< replacementRange.endLocation)
+        let replay = ReplaySpan(replacementRange, rope: rope, replacing: true)
+        let oldContent = rope.content(in: replay.range)
         rope.replace(range: replacementRange.location ..< replacementRange.endLocation, with: content)
-        log.record(BufferOperation(kind: .replace(range: replacementRange, oldContent: oldContent, newContent: content)))
+        log.record(BufferOperation(kind: .replace(range: replay.range, oldContent: oldContent, newContent: replay.retainedPrefix + content)))
 
         self.selectedRange = self.selectedRange
             .subtracting(replacementRange)

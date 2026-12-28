@@ -147,14 +147,15 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
         guard let undoManager
         else { preconditionFailure("Undoable buffer used without UndoManager") }
 
-        let oldContent = try base.contentForUndo(in: deletedRange)
+        let replay = ReplaySpan(deletedRange, on: base, replacing: false)
+        let oldContent = try base.contentForUndo(in: replay.range)
         let oldSelection = self.isRestoringSelection ? base.selectedRange : nil
 
         try base.delete(in: deletedRange)
 
         undoManager.beginUndoGrouping()
         undoManager.registerUndo(withTarget: self) { undoableBuffer in
-            try? undoableBuffer.insert(oldContent, at: deletedRange.location)
+            try? undoableBuffer.insert(oldContent, at: replay.range.location)
             if let oldSelection {
                 undoableBuffer.withSelectionRestoration(true) {
                     undoableBuffer.select(oldSelection)
@@ -168,12 +169,13 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
         guard let undoManager
         else { preconditionFailure("Undoable buffer used without UndoManager") }
 
-        let oldContent = try base.contentForUndo(in: replacementRange)
+        let replay = ReplaySpan(replacementRange, on: base, replacing: true)
+        let oldContent = try base.contentForUndo(in: replay.range)
         let oldSelection = self.isRestoringSelection ? base.selectedRange : nil
 
         try base.replace(range: replacementRange, with: content)
 
-        let newRange = NSRange(location: replacementRange.location, length: content.length)
+        let newRange = NSRange(location: replay.range.location, length: replay.retainedPrefix.utf16.count + content.length)
         undoManager.beginUndoGrouping()
         undoManager.registerUndo(withTarget: self) { undoableBuffer in
             try? undoableBuffer.replace(range: newRange, with: oldContent)

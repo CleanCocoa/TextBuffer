@@ -8,6 +8,7 @@ The rope and undo-log branches are ancestors of 43fe9ee. Their TASK-021 converge
 
 On this shared Mac check df -h ~ first (stop below 25 GB), then from the repository root run
 
+    mkdir -p .build
     /usr/bin/lockf -k ~/.local/state/conductor/heavy.lock env EDITOR_BENCH=full swift test -c release -j 4 --filter EditorBenchmarks > .build/editor.log
     python3 docs/night/report.py .build/editor.log
 
@@ -56,3 +57,36 @@ DEF-022 fixes insert replay between surrogate halves. Check the same matrix to b
 [Insertion replay matrix](pairfix.csv) passed. Rope typing moved by at most 5.5% compared with scalar, all nine spreads overlap. Next exercise half-surrogate deletes and replacements.
 
 DEF-023 resolves the previously trapping terminal case by inserting at the remaining end. A separate failing replay test on a🎉b returned ab🎉 after undo. Next handle non-terminal inverse placement.
+
+DEF-024 records a scalar-aligned inverse while preserving the original forward mutation. Extra boundary lookups apply to logged rope deletes/replacements. Next verify mixed replay and the final full gate.
+
+## Final results
+
+Compare [baseline](baseline.csv) and [final](final.csv). Each contains 81 workload rows and nine controls. Values below are release medians in microseconds per operation. History numbers divide total time by operation count. The other CSV files are intermediate trials. The final gate also enabled EDITOR_MEMORY=1.
+
+| Case | Before | After | Before / after |
+|---|---:|---:|---:|
+| View word, 10 KB | 4.46 | 4.18 | 1.07× |
+| View word, 1 MB | 63.36 | 6.28 | 10.09× |
+| View word, 50 MB | 5666.71 | 7.50 | 755.56× |
+| Rope type end, 10 KB | 4.51 | 0.51 | 8.83× |
+| Rope type start, 50 MB | 4.33 | 1.74 | 2.49× |
+| Rope type middle, 50 MB | 4.68 | 3.72 | 1.26× |
+| Rope type end, 50 MB | 4.83 | 1.93 | 2.50× |
+| Rope paste, 50 MB | 6490 | 4489 | 1.45× |
+| Rope group, 10 KB | 3.63 | 2.76 | 1.32× |
+| Rope undo / redo, 10 KB | 5.08 / 4.02 | 4.15 / 3.27 | 1.22× / 1.23× |
+| Rope line / word, 50 MB | 3.09 / 12.56 | 3.12 / 12.85 | 0.99× / 0.98× |
+| Mutable word, 50 MB | 5.88 | 5.78 | 1.02× |
+
+Only the 50 MB view word search cleared 20×. The final view range was 7.31–8.16 µs against 5468–7331 µs. A newly assigned view can already be fast, and this result depends on the preceding edit sequence. The largest median increase was mutable 1 MB end typing (52 → 55 ns). Changes in unrelated controls such as mutable middle typing (1302 → 901 µs at 50 MB) caution against attributing every difference to these patches. Full selection, UI layout and user latency need application traces.
+
+Six distinct regressions reproduced and fixed (DEF-019 through DEF-024). No random failure seed surfaced. The new history runs cover 13,824 state transitions plus 120 exhaustive mixed UTF-16 replacement spans with undo/redo. Existing tree checks remain independent. Final post-history RSS after the large benchmark was 875855872 then 875872256 bytes for five cycles (+16 KiB). Absolute RSS depends on preceding workloads. No 10× resilience claim follows from these counts. Release passed with three pre-existing scaling checks skipped below their timing noise floor and existing expected undo-selection differences.
+
+## Waits for Christian
+
+Decide the shared policy for edits that cut through a surrogate. Swift ropes round to scalar boundaries. Foundation storage can retain unpaired units which a Swift String history payload cannot faithfully hold. The exact-length promise in rope-delete and the delete-then-insert order in rope-replace cannot both describe every half-pair request. Recommend requiring scalar-aligned edits at the application boundary and deciding how to reject invalid ones across all conformers before changing public behavior. This branch preserves successful forward edits, corrects their rope inverses and uses the surviving end for the previously trapping terminal case.
+
+Further work should use real editor traces before adding a leaf index or cache. Measure logged large-range deletion and replacement separately (the harness times raw paste/delete). ReplaySpan does extra boundary lookups there. Longer memory soaks, nested delegate mutations during replay, and system UndoManager history timing remain outside these measurements. The last two delete trials returned 9% and no gain. No API redesign, merge, tag or push.
+
+Final debug gate passed 688 XCTest and 108 Swift Testing cases with zero unexpected failures and no skips. All 450 final benchmark observations passed the result and completeness checks.

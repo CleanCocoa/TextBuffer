@@ -265,3 +265,49 @@ extension EditorResilienceTests {
         XCTAssertEqual(rope.content, "ax")
     }
 }
+
+extension EditorResilienceTests {
+    @MainActor
+    func testHalfSurrogateEdits_ReplayActualRopeSpan() throws {
+        for span in [NSRange(location: 1, length: 1), NSRange(location: 2, length: 1),
+                     NSRange(location: 2, length: 0)] {
+            let editor = TransferableUndoable(RopeBuffer("a🎉b"))
+            try editor.replace(range: span, with: "x")
+            let edited = span.location == 2 && span.length == 1 ? "abx" : "ax🎉b"
+            XCTAssertEqual(editor.content, edited)
+            editor.undo()
+            XCTAssertEqual(editor.content, "a🎉b", "\(span)")
+            editor.redo()
+            XCTAssertEqual(editor.content, edited, "\(span)")
+
+            var value = SendableRopeBuffer("a🎉b")
+            try value.delete(in: span)
+            value.undo()
+            XCTAssertEqual(value.content, "a🎉b", "\(span)")
+
+            let foundation = Undoable(RopeBuffer("a🎉b"))
+            try foundation.delete(in: span)
+            foundation.undo()
+            XCTAssertEqual(foundation.content, "a🎉b", "\(span)")
+        }
+    }
+}
+
+extension EditorResilienceTests {
+    @MainActor
+    func testEveryUTF16Span_ReplacementRoundTrips() throws {
+        let original = "a🎉b🎉🎉e\u{301}\r\n🎉"
+        for start in 0...original.utf16.count {
+            for end in start...original.utf16.count {
+                let span = NSRange(location: start, length: end - start)
+                let editor = TransferableUndoable(RopeBuffer(original))
+                try editor.replace(range: span, with: "X")
+                let edited = editor.content
+                editor.undo()
+                XCTAssertTrue(editor.content.utf16.elementsEqual(original.utf16), "undo \(span)")
+                editor.redo()
+                XCTAssertTrue(editor.content.utf16.elementsEqual(edited.utf16), "redo \(span)")
+            }
+        }
+    }
+}
