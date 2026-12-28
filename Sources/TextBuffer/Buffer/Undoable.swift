@@ -192,9 +192,9 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
 
         let oldSelection = self.isRestoringSelection ? base.selectedRange : nil
 
-        try base.insert(content, at: location)
+        let actual = try base.insertForUndo(content, at: location)
 
-        let newRange = NSRange(location: location, length: content.length)
+        let newRange = NSRange(location: actual, length: content.length)
         undoManager.beginUndoGrouping()
         undoManager.registerUndo(withTarget: self) { undoableBuffer in
             try? undoableBuffer.delete(in: newRange)
@@ -287,6 +287,14 @@ extension Undoable {
 }
 
 extension Buffer where Range == NSRange {
+    func insertForUndo(_ value: Content, at location: Int) throws(BufferAccessFailure) -> Int {
+        if let buffer = self as? RopeBuffer, let text = value as? String {
+            return try buffer.insertReportingLocation(text, at: location)
+        }
+        try insert(value, at: location)
+        return location
+    }
+
     /// Public reads expand to composed sequences. Replay must insert only
     /// what was removed, even for an edit of one combining mark.
     func contentForUndo(in span: NSRange) throws(BufferAccessFailure) -> Content {

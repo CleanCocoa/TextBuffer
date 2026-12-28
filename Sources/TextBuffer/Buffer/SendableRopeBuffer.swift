@@ -101,8 +101,8 @@ public struct SendableRopeBuffer: TextBuffer, TextAnalysisCapable, Sendable {
             log.beginUndoGroup(selectionBefore: selectedRange)
         }
 
-        rope.insert(content, at: location)
-        log.record(BufferOperation(kind: .insert(content: content, at: location)))
+        let actual = rope.insertReportingLocation(content, at: location)
+        log.record(BufferOperation(kind: .insert(content: content, at: actual)))
 
         self.selectedRange = self.selectedRange
             .shifted(by: location <= self.selectedRange.location ? content.utf16.count : 0)

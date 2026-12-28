@@ -234,3 +234,26 @@ extension EditorResilienceTests {
     }
 }
 #endif
+
+extension EditorResilienceTests {
+    @MainActor
+    func testInsert_BetweenSurrogates_UndoUsesActualLocation() throws {
+        let editor = TransferableUndoable(RopeBuffer("a🎉b"))
+        try editor.insert("x", at: 2)
+        XCTAssertEqual(editor.content, "ax🎉b")
+        editor.undo()
+        XCTAssertEqual(editor.content, "a🎉b")
+        editor.redo()
+        XCTAssertEqual(editor.content, "ax🎉b")
+
+        var value = SendableRopeBuffer("a🎉b")
+        try value.insert("x", at: 2)
+        value.undo()
+        XCTAssertEqual(value.content, "a🎉b")
+
+        let foundation = Undoable(RopeBuffer("a🎉b"))
+        try foundation.insert("x", at: 2)
+        foundation.undo()
+        XCTAssertEqual(foundation.content, "a🎉b")
+    }
+}

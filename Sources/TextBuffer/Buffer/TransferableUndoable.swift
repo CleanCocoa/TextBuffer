@@ -59,8 +59,8 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
         defer {
             if needsAutoGroup { log.finishEdit(selectionAfter: base.selectedRange) }
         }
-        try base.insert(content, at: location)
-        log.record(BufferOperation(kind: .insert(content: content, at: location)))
+        let actual = try base.insertForUndo(content, at: location)
+        log.record(BufferOperation(kind: .insert(content: content, at: actual)))
     }
 
     public func delete(in deletedRange: NSRange) throws(BufferAccessFailure) {

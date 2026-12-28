@@ -48,3 +48,9 @@ A temporary release probe spliced alternating a/b at the end of a 1,890-byte mix
 [Cached count](count.csv) compared with insert. Start 2.05–2.58× faster, end 1.98–6.64× faster with disjoint ranges. Middle is flat because it still traverses UTF-16 for the insertion index. Keep. Undo remains 4.84 µs per step. The symmetric delete path still scans an entire leaf to summarize it after a one-unit edit. Try subtracting a single BMP scalar, retaining the general path for surrogate halves and larger edits.
 
 [Single-scalar delete](scalar.csv) versus cached count. Undo 4.84 → 4.45 µs (1.09×), disjoint rounds, unchanged larger deletion path. Retain. A separate duplicate traversal remains in delete: start and end both advance from the beginning of the leaf. Try advancing from the already located start.
+
+[Advancing from start](advance.csv) rejected. Undo 4.45 → 4.49 µs and no material improvement. Reverted. Next check replay of insert inside a surrogate pair against the scalar-boundary behavior in TextRopeInsertTests.
+
+DEF-022 fixes insert replay between surrogate halves. Check the same matrix to bound the cost of scalar detection.
+
+[Insertion replay matrix](pairfix.csv) passed. Rope typing moved by at most 5.5% compared with scalar, all nine spreads overlap. Next exercise half-surrogate deletes and replacements.

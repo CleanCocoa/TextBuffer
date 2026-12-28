@@ -231,3 +231,7 @@ At dfa3260, testRange_HalfSurrogateReadsAndInvalidBounds exited with signal 5 on
 ### DEF-021: Undo duplicates the base of a combining sequence — `fixed`
 
 At 9e5f33, deleting only U+0301 from a decomposed e and undoing returned UTF-16 [101, 101, 769] instead of [101, 769]. Reproduced in both Undoable and TransferableUndoable. The old payload came from a composed-sequence read. When the read expands, extract the requested span for replay, leaving public reads unchanged. See testInverse_PartialCluster_RestoresOnlyRemovedUnits.
+
+### DEF-022: Insertion inside a surrogate pair records the wrong undo location — `fixed`
+
+At 8c89aaa, insert x at offset 2 in a🎉b. The rope correctly rounds down to 1 (TextRopeInsertTests), but undo removes 2..<3, leaving ax🎉b, and redo yields axx🎉b. Four failed assertions in testInsert_BetweenSurrogates_UndoUsesActualLocation across the Foundation, transferable and sendable paths. Return the actual offset internally from the leaf splice and record it in each inverse. Public insert and selection semantics remain unchanged.
