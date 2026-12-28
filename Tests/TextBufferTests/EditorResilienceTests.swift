@@ -257,3 +257,11 @@ extension EditorResilienceTests {
         XCTAssertEqual(foundation.content, "a🎉b")
     }
 }
+
+extension EditorResilienceTests {
+    func testTrailingSurrogateAtEnd_ReplacementCanComplete() {
+        var rope = TextRope("a🎉")
+        rope.replace(range: 2..<3, with: "x")
+        XCTAssertEqual(rope.content, "ax")
+    }
+}

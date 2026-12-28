@@ -54,3 +54,5 @@ A temporary release probe spliced alternating a/b at the end of a 1,890-byte mix
 DEF-022 fixes insert replay between surrogate halves. Check the same matrix to bound the cost of scalar detection.
 
 [Insertion replay matrix](pairfix.csv) passed. Rope typing moved by at most 5.5% compared with scalar, all nine spreads overlap. Next exercise half-surrogate deletes and replacements.
+
+DEF-023 resolves the previously trapping terminal case by inserting at the remaining end. A separate failing replay test on a🎉b returned ab🎉 after undo. Next handle non-terminal inverse placement.

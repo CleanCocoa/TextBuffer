@@ -235,3 +235,7 @@ At 9e5f33, deleting only U+0301 from a decomposed e and undoing returned UTF-16 
 ### DEF-022: Insertion inside a surrogate pair records the wrong undo location — `fixed`
 
 At 8c89aaa, insert x at offset 2 in a🎉b. The rope correctly rounds down to 1 (TextRopeInsertTests), but undo removes 2..<3, leaving ax🎉b, and redo yields axx🎉b. Four failed assertions in testInsert_BetweenSurrogates_UndoUsesActualLocation across the Foundation, transferable and sendable paths. Return the actual offset internally from the leaf splice and record it in each inverse. Public insert and selection semantics remain unchanged.
+
+### DEF-023: Replacing the final trail surrogate traps — `fixed`
+
+At c63f4df, replace 2..<3 in a🎉 with x. Swift removes both units, then the insert precondition traps with offset 2 out of range 0...1. After checking the original bounds, use the post-delete end when the original position no longer exists. testTrailingSurrogateAtEnd_ReplacementCanComplete now expects ax. All previously successful placements are unchanged.
