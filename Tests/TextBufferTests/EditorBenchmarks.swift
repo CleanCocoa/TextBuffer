@@ -119,7 +119,7 @@ extension EditorBenchmarks {
                         for _ in 0..<count {
                             switch action {
                             case "query":
-                                check += try editor.characterRange(at: middle + 4)?.length ?? 0
+                                check += try editor.characterRange(at: .utf16(middle + 4))?.length ?? 0
                             case "move":
                                 try editor.moveForward()
                                 try editor.moveBackward()

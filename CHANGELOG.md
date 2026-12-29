@@ -8,7 +8,8 @@
 
 ### Added
 
-- `CharacterEditing` provides logical movement, backspace, forward deletion, replacement and character-range queries on in-memory buffers and their supported undo wrappers. Positions are UTF-16 offsets. A command treats a skin-toned emoji, a decomposed accent or CRLF as one Swift Character. To edit a partial selection, first explicitly expand it with `expandingToCharacterBoundaries(_:)`. AppKit retains native editing and composition.
+- `CharacterEditing` provides logical movement, backspace, forward deletion, replacement and character-range queries on in-memory buffers and their supported undo wrappers. A command treats a skin-toned emoji, a decomposed accent or CRLF as one Swift Character. To edit a partial selection, first explicitly expand it with `expandingToCharacterBoundaries(_:)`. AppKit retains native editing and composition.
+- `UTF16Offset` names the unit of positions passed to character queries and `replaceCharacter`. Write `.start`, `.utf16(4)`, `range.utf16Start` or `UTF16Offset(index, in: source)`. Bare integers do not compile. A source index must belong to that unmodified String or Substring, whose UTF-16 contents must match the buffer. Recompute offsets after edits. Primitive APIs keep `NSRange`.
 
 ### Fixed
 

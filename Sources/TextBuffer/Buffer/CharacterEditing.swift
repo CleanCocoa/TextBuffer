@@ -4,7 +4,7 @@ import TextRope
 /// Logical editing in Swift Characters. Positions and ranges use UTF-16.
 public protocol CharacterEditing: TextBuffer where Range == NSRange, Content == String {
     /// Character containing this code unit, or nil at the document end.
-    func characterRange(at location: Int) throws(BufferAccessFailure) -> NSRange?
+    func characterRange(at location: UTF16Offset) throws(BufferAccessFailure) -> NSRange?
     /// Expand a nonempty scalar-aligned selection. An empty caret stays empty.
     func expandingToCharacterBoundaries(_ range: NSRange) throws(BufferAccessFailure) -> NSRange
     mutating func perform(_ command: CharacterCommand) throws(BufferAccessFailure)
@@ -18,37 +18,40 @@ public protocol CharacterEditingStorage: Buffer, CharacterEditing {}
 public enum CharacterCommand: Sendable {
     case moveBackward, moveForward, deleteBackward, deleteForward
     case replaceSelection(String)
-    case replaceCharacter(at: Int, with: Character)
+    case replaceCharacter(at: UTF16Offset, with: Character)
 }
 
 extension CharacterEditing {
     /// Use the code unit immediately to the left of the caret.
-    public func characterRange(before location: Int) throws(BufferAccessFailure) -> NSRange? {
+    public func characterRange(before offset: UTF16Offset) throws(BufferAccessFailure) -> NSRange? {
+        let location = offset.rawValue
         guard location >= 0, location <= range.length else {
             throw .outOfRange(location: location, available: range)
         }
-        return location == 0 ? nil : try characterRange(at: location - 1)
+        return location == 0 ? nil : try characterRange(at: .utf16(location - 1))
     }
 
     /// Use the code unit immediately to the right of the caret.
-    public func characterRange(after location: Int) throws(BufferAccessFailure) -> NSRange? {
+    public func characterRange(after location: UTF16Offset) throws(BufferAccessFailure) -> NSRange? {
         try characterRange(at: location)
     }
 
     fileprivate func expanded(_ span: NSRange) throws(BufferAccessFailure) -> NSRange {
-        guard span.length > 0, let first = try characterRange(at: span.location),
-              let last = try characterRange(before: span.endLocation) else { return span }
+        guard span.length > 0, let first = try characterRange(at: span.utf16Start),
+              let last = try characterRange(before: .utf16(span.endLocation)) else { return span }
         return NSRange(startLocation: first.location, endLocation: last.endLocation)
     }
 }
 
 private func swiftCharacterRange(in text: String, at offset: Int, origin: Int = 0) -> NSRange? {
-    guard offset < text.utf16.count else { return nil }
-    var index = String.Index(utf16Offset: offset, in: text)
+    // Both callers have already excluded the end and located the containing window.
+    var index = text.utf16.index(text.startIndex, offsetBy: offset)
     for distance in 0...min(3, offset) {
         if distance > 0 { index = text.utf16.index(before: index) }
         if let cursor = String.Index(index, within: text) {
-            return NSRange(location: origin + offset - distance, length: text[cursor].utf16.count)
+            let end = text.index(after: cursor)
+            let length = text.utf16.distance(from: cursor, to: end)
+            return NSRange(location: origin + offset - distance, length: length)
         }
     }
     // A long cluster can make a boundary probe at each preceding unit
@@ -65,7 +68,8 @@ private func swiftCharacterRange(in text: String, at offset: Int, origin: Int = 
 }
 
 extension MutableStringBuffer: CharacterEditingStorage {
-    public func characterRange(at location: Int) throws(BufferAccessFailure) -> NSRange? {
+    public func characterRange(at offset: UTF16Offset) throws(BufferAccessFailure) -> NSRange? {
+        let location = offset.rawValue
         guard location >= 0, location <= range.length else {
             throw .outOfRange(location: location, available: range)
         }
@@ -112,7 +116,7 @@ private struct CharacterChange {
 
     func caret<B: CharacterEditing>(in buffer: B) throws(BufferAccessFailure) -> NSRange {
         var offset = span.location + text.utf16.count
-        if let joined = try buffer.characterRange(at: offset), joined.location < offset {
+        if let joined = try buffer.characterRange(at: .utf16(offset)), joined.location < offset {
             offset = backward ? joined.location : joined.endLocation
         }
         return NSRange(location: offset, length: 0)
@@ -136,7 +140,7 @@ extension CharacterEditing {
     fileprivate func plan(_ command: CharacterCommand) throws(BufferAccessFailure) -> CharacterAction {
         let selection = selectedRange
         let outer = try expandingToCharacterBoundaries(selection)
-        let at = selection.location
+        let at = selection.utf16Start
         switch command {
         case .moveBackward, .moveForward:
             let offset: Int
@@ -148,13 +152,17 @@ extension CharacterEditing {
             return .select(NSRange(location: offset, length: 0))
         default: break
         }
-        guard selection == outer, try characterRange(at: at)?.location ?? at == at else {
+        // Expansion already checked both ends of a nonempty selection.
+        // Document edges are always boundaries, including the empty document.
+        guard selection == outer else { throw .invalidBoundary("Character", in: selection) }
+        if selection.length == 0, at != .start, selection.location != range.length,
+           try characterRange(at: at)?.utf16Start != at {
             throw .invalidBoundary("Character", in: selection)
         }
         switch command {
         case .replaceCharacter(let position, let value):
-            guard let span = try characterRange(at: position), span.location == position else {
-                throw .invalidBoundary("Character", in: NSRange(location: position, length: 0))
+            guard let span = try characterRange(at: position), span.utf16Start == position else {
+                throw .invalidBoundary("Character", in: NSRange(location: position.rawValue, length: 0))
             }
             return try replacement(span, with: String(value))
         case .replaceSelection(let text):
@@ -188,7 +196,7 @@ extension CharacterEditing {
     public mutating func replaceSelection(with text: String) throws(BufferAccessFailure) {
         try perform(.replaceSelection(text))
     }
-    public mutating func replaceCharacter(at position: Int, with value: Character) throws(BufferAccessFailure) {
+    public mutating func replaceCharacter(at position: UTF16Offset, with value: Character) throws(BufferAccessFailure) {
         try perform(.replaceCharacter(at: position, with: value))
     }
 }
@@ -214,7 +222,7 @@ extension CharacterEditing where Self: Buffer {
         var buffer = self
         try buffer.perform(.replaceSelection(text))
     }
-    public func replaceCharacter(at position: Int, with value: Character) throws(BufferAccessFailure) {
+    public func replaceCharacter(at position: UTF16Offset, with value: Character) throws(BufferAccessFailure) {
         var buffer = self
         try buffer.perform(.replaceCharacter(at: position, with: value))
     }
@@ -233,8 +241,8 @@ extension MutableStringBuffer {
 }
 
 extension RopeBuffer: CharacterEditingStorage {
-    public func characterRange(at location: Int) throws(BufferAccessFailure) -> NSRange? {
-        try rope.swiftCharacter(at: location)
+    public func characterRange(at location: UTF16Offset) throws(BufferAccessFailure) -> NSRange? {
+        try rope.swiftCharacter(at: location.rawValue)
     }
 
     public func expandingToCharacterBoundaries(_ span: NSRange) throws(BufferAccessFailure) -> NSRange {
@@ -254,8 +262,8 @@ extension RopeBuffer: CharacterEditingStorage {
 }
 
 extension SendableRopeBuffer: CharacterEditing {
-    public func characterRange(at location: Int) throws(BufferAccessFailure) -> NSRange? {
-        try rope.swiftCharacter(at: location)
+    public func characterRange(at location: UTF16Offset) throws(BufferAccessFailure) -> NSRange? {
+        try rope.swiftCharacter(at: location.rawValue)
     }
 
     public func expandingToCharacterBoundaries(_ span: NSRange) throws(BufferAccessFailure) -> NSRange {
@@ -277,7 +285,7 @@ extension SendableRopeBuffer: CharacterEditing {
 }
 
 extension TransferableUndoable: @MainActor CharacterEditing where Base: CharacterEditingStorage {
-    public func characterRange(at location: Int) throws(BufferAccessFailure) -> NSRange? {
+    public func characterRange(at location: UTF16Offset) throws(BufferAccessFailure) -> NSRange? {
         try base.characterRange(at: location)
     }
 
@@ -301,7 +309,7 @@ extension TransferableUndoable: @MainActor CharacterEditing where Base: Characte
 }
 
 extension Undoable: @MainActor CharacterEditing where Base: CharacterEditingStorage {
-    public func characterRange(at location: Int) throws(BufferAccessFailure) -> NSRange? {
+    public func characterRange(at location: UTF16Offset) throws(BufferAccessFailure) -> NSRange? {
         try base.characterRange(at: location)
     }
 

@@ -960,3 +960,11 @@ Throwing buffer mutations SHALL reject endpoints inside surrogate pairs before c
 #### Scenario: Skin tone picker
 - **WHEN** replacing 👍🏽 at offset zero with 👍🏻
 - **THEN** the complete emoji is replaced and the caret is at UTF-16 offset four
+
+### Explicit UTF-16 positions
+
+Character queries and `replaceCharacter` SHALL take positions as `UTF16Offset` and SHALL NOT accept a bare integer or a `String.Index`. The receiving buffer SHALL check each position against its current text. A position converted from a `String.Index` SHALL be relative to the start of the given String or Substring.
+
+#### Scenario: Position from a source index
+- **WHEN** converting the index of the second Character in 👍🏽👍🏻 with that string as source
+- **THEN** the position is UTF-16 offset four and addresses the second emoji in a buffer with the same contents
