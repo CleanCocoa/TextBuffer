@@ -8,6 +8,11 @@ public func commands(_ input: [UInt8]) throws {
     // Deleting an "a" joins CRLF, a flag and a ZWJ sequence. The first two
     // Characters are canonically equal. So are U+212B and U+00C5, at equal length.
     let initial = "e\u{301}é\ra\n🇩a🇪🇫🇷👩\u{200D}a💻\u{212B}"
+    try commands(input, initial: initial)
+}
+
+@MainActor
+private func commands(_ input: [UInt8], initial: String) throws {
 
     let bare: [any CharacterEditing] = [RopeBuffer(initial), MutableStringBuffer(initial)]
     for var editor in bare {
@@ -232,4 +237,16 @@ private func compare(_ editor: some CharacterEditing, _ model: Model, after step
     let whole = NSRange(model.expanded(selection))
     try check("expansion", editor.expandingToCharacterBoundaries(NSRange(selection)), whole)
     try check("repeated expansion", editor.expandingToCharacterBoundaries(whole), whole)
+}
+
+/// Vary the number of indicators on both sides of the deleted separator.
+/// The command model checks caret direction after resegmentation and replay.
+@MainActor
+public func regroupedCaret(_ byte: UInt8) throws {
+    let left = Int(byte & 7) + 1
+    let right = Int(byte >> 3 & 7) + 1
+    let backward = byte & 64 != 0
+    let text = String(repeating: "🇩", count: left) + "x" + String(repeating: "🇪", count: right)
+    let caret = UInt8(left + (backward ? 1 : 0))
+    try commands([6, caret, caret, backward ? 2 : 3, 0, 8, 1, 9], initial: text)
 }

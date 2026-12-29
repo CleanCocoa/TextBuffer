@@ -21,3 +21,7 @@ import Testing
 @MainActor func characterCommandReplay(_ name: String, _ input: [UInt8]) throws {
     try EditingRules.commands(input)
 }
+
+@Test @MainActor func regroupedCaret() throws {
+    for input in UInt8(0)...127 { try EditingRules.regroupedCaret(input) }
+}
