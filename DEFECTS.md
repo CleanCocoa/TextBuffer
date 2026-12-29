@@ -345,9 +345,9 @@ Found by review on d80c2bf. All but the last case also occur on d62bd11. The del
 - Edit elsewhere during a composition, or begin one inside another edit's callback. Undo removes text the user typed before.
 - Refuse an edit, then change attributes and insert inside that callback. The history is gone. DEF-037 introduced this.
 
-DEF-030 and DEF-037 each added rules for one callback order. They shared a premise: the order tells which edit happened. It does not, because AppKit reports no refusal. The text storage does report every character change with its range, on TextKit 1 and 2, before attribute fixing widens it. The bridge now records a change that matches a forward and discards the history when none matches (ADR-016). This replaces the count of superseded forwards.
+DEF-030 and DEF-037 each added rules for one callback order. They shared a premise: the order tells which edit happened. It does not, because AppKit reports no refusal. The text storage does report every character change with its range, on TextKit 1 and 2, before attribute fixing widens it. The bridge now records a forward once the changes stay inside its range and leave its replacement there, and otherwise discards the history (ADR-016). This replaces the count of superseded forwards.
 
-The `textViewHistory` property generates nested, refused, composed and undone edits on a real view. It fails on the previous bridge. The new one passed 60,000 scripts of up to 60 bytes. AppKit raises its own exceptions when marked text changes inside a composing callback, so the rule does not nest there. Live input methods remain T2.
+The `textViewHistory` property generates nested, refused, composed and undone edits on a real view. It also requires that every edit is recorded and that undo and redo produce the predicted text and selection. It fails on the previous bridge and when recording or replay is disabled. The new bridge passed 60,000 scripts of up to 60 bytes (`count` in `Properties/Tests/EditingTests/TextView.swift`, committed with 2,000). AppKit raises its own exceptions when marked text changes inside a composing callback, so the rule does not nest there. Live input methods remain T2.
 
 ### DEF-041: Undo traps when the view refuses the replay — `fixed`
 

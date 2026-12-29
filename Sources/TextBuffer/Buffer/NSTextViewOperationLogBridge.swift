@@ -22,10 +22,10 @@ import AppKit
 /// }
 /// ```
 ///
-/// The text storage reports each character change as it happens. The bridge records a change
-/// that matches a forwarded edit, and discards the history when a change matches none, because
-/// that history would no longer fit the text. An edit the delegate refuses changes no characters
-/// and so leaves the history alone, however callbacks nest.
+/// The text storage reports each character change as it happens. The bridge records a forwarded
+/// edit once these changes stay inside its range and leave exactly its replacement there. Any
+/// other change discards the history, because that history would no longer fit the text. An edit
+/// the delegate refuses changes no characters and so leaves the history alone.
 ///
 /// ``undo()`` and ``redo()`` replay log groups back onto the view, restoring content and
 /// selection. Call ``enableSystemUndoIntegration()`` to route AppKit's Edit menu and Cmd+Z
@@ -34,9 +34,14 @@ import AppKit
 /// The bridge treats a `nil` replacement string as attribute-only. Characters changed under
 /// such a forward discard the history, including those changed inside
 /// ``NSTextViewBuffer/modifying(affectedRange:_:)``, which forwards exactly that `nil`.
-/// Mutate characters through forwarded edits while a bridge is attached. Do not hold a
-/// `beginEditing()` group open across several forwarded edits: the storage then reports them
-/// as one change that matches none of them.
+/// The mutating methods of ``NSTextViewBuffer`` forward nothing. Wrap each of them in the view's
+/// `shouldChangeText(in:replacementString:)` and `didChangeText()` to keep the history.
+/// Do not hold a `beginEditing()` group open across several forwarded edits, an undo or a redo:
+/// the storage then reports them as one late change.
+///
+/// An `NSTextStorageDelegate` that adds or removes characters discards the history. One that
+/// exchanges characters for the same number of others goes unnoticed, and undo does not restore
+/// what it replaced.
 @MainActor
 public final class NSTextViewOperationLogBridge {
     private struct PendingChange {
@@ -67,6 +72,34 @@ public final class NSTextViewOperationLogBridge {
         case edit(PendingChange)
         /// An edit of several ranges, which no single operation can represent.
         case multipleRanges
+
+        func covers(_ range: NSRange) -> Bool {
+            if case .edit(let edit) = self { edit.affectedRange.contains(range) } else { false }
+        }
+    }
+
+    /// The smallest single replacement that covers a sequence of character changes.
+    private struct Replacement {
+        /// In the text before the first change.
+        var original: NSRange
+        /// In the current text.
+        var current: NSRange
+
+        var changeInLength: Int { current.length - original.length }
+
+        /// `edited` and `changeInLength` as the text storage reports them.
+        init(edited: NSRange, changeInLength: Int) {
+            original = NSRange(location: edited.location, length: edited.length - changeInLength)
+            current = edited
+        }
+
+        mutating func append(_ next: Replacement) {
+            let covered = NSUnionRange(current, next.original)
+            let before = current.location - covered.location
+            let after = covered.upperBound - current.upperBound
+            original = NSRange(location: original.location - before, length: before + original.length + after)
+            current = NSRange(location: covered.location, length: covered.length + next.changeInLength)
+        }
     }
 
     /// Marked text being composed in place of `original`.
@@ -84,11 +117,12 @@ public final class NSTextViewOperationLogBridge {
     /// The mirrored undo history. A value type: copy it to snapshot or transfer undo state.
     public private(set) var log: OperationLog
 
-    /// Edits announced since the characters last changed. Refused ones stay until the next change.
+    /// Edits announced for the text as it was before `changes`. Refused ones stay until characters
+    /// change.
     private var forwards: [Forward] = []
-    private static let maxForwards = 8
-    /// Changes that happened and wait for ``textDidChange()``.
-    private var applied: [PendingChange] = []
+    private static let maxForwards = 32
+    /// What happened to the characters since the history last fitted the text.
+    private var changes: Replacement?
     private var composition: Composition?
     private var isReplaying = false
     private let replayBuffer: ReplayingNSTextViewBuffer
@@ -102,6 +136,7 @@ public final class NSTextViewOperationLogBridge {
         self.log = log
         self.replayBuffer = ReplayingNSTextViewBuffer(textView: textView)
         storageObserver.onCharacterEdit = { [weak self] in self?.charactersChanged(in: $0, changeInLength: $1) }
+        storageObserver.onLengthAdjusted = { [weak self] in self?.lengthAdjusted() }
         storageObserver.storage = textView.textStorage
     }
 
@@ -117,6 +152,7 @@ public final class NSTextViewOperationLogBridge {
     public func shouldChangeText(in affectedRange: NSRange, replacementString: String?) {
         guard !isReplaying else { return }
         followTextStorage()
+        recordChanges()
         if !textView.hasMarkedText() {
             if !isReinsertion(of: replacementString, at: affectedRange) { finishComposition() }
             if replacementString == nil { log.breakCoalescing() }
@@ -125,7 +161,7 @@ public final class NSTextViewOperationLogBridge {
               (try? textView.nsMutableString.validateEdit(affectedRange)) != nil else { return }
         stage(.edit(PendingChange(
             affectedRange: affectedRange,
-            oldContent: textView.nsMutableString.substring(with: affectedRange),
+            oldContent: currentContent(in: affectedRange),
             replacement: replacementString,
             selectionBefore: textView.selectedRange
         )))
@@ -148,16 +184,17 @@ public final class NSTextViewOperationLogBridge {
         if affectedRanges.count == 1, replacementStrings.count == 1 {
             shouldChangeText(in: affectedRanges[0].rangeValue, replacementString: replacementStrings[0])
         } else {
+            recordChanges()
             stage(.multipleRanges)
         }
     }
 
-    /// Records the edits performed since the last call, each as one undo group or as part of
-    /// the current typing run. Forward from `NSTextDelegate.textDidChange(_:)`. A call without
-    /// a preceding edit changes nothing.
+    /// Records the edit performed since the last call as one undo group or as part of the current
+    /// typing run. Forward from `NSTextDelegate.textDidChange(_:)`. A call without a preceding
+    /// edit changes nothing.
     public func textDidChange() {
         guard !isReplaying, !textView.hasMarkedText() else { return }
-        commitApplied()
+        recordChanges()
         finishComposition()
     }
 
@@ -168,9 +205,15 @@ public final class NSTextViewOperationLogBridge {
         return composition.length == 0 && !composition.original.oldContent.isEmpty && range == composition.range
     }
 
+    /// Refused edits often repeat for one selection. They share its text instead of copying it.
+    private func currentContent(in range: NSRange) -> String {
+        for case .edit(let edit) in forwards.reversed() where edit.affectedRange == range { return edit.oldContent }
+        return textView.nsMutableString.substring(with: range)
+    }
+
     private func stage(_ forward: Forward) {
-        // Each entry holds the text it would replace. Forgetting an old one is safe: should it
-        // happen after all, it matches nothing and discards the history.
+        // Forgetting an old one is safe: should it happen after all, it matches nothing and
+        // discards the history.
         if forwards.count == Self.maxForwards { forwards.removeFirst() }
         forwards.append(forward)
     }
@@ -187,58 +230,75 @@ public final class NSTextViewOperationLogBridge {
             replayBuffer.charactersChanged(in: range, changeInLength: changeInLength)
             return
         }
-        let edit = forwardedEdit(for: range, changeInLength: changeInLength)
-        forwards = []
+        let change = Replacement(edited: range, changeInLength: changeInLength)
         if let current = composition {
             // Its text is read from the view at the end, so only the place of a change matters.
-            let replaced = edit?.affectedRange
-                ?? NSRange(location: range.location, length: range.length - changeInLength)
-            if current.range.location <= replaced.location, replaced.upperBound <= current.range.upperBound {
+            let replaced = forwardedEdit(for: change)?.affectedRange ?? change.original
+            forwards = []
+            if current.range.contains(replaced) {
                 composition?.length += changeInLength
             } else {
                 discardHistory()
             }
-        } else if let edit {
-            if textView.hasMarkedText() {
-                commitApplied()
-                composition = Composition(original: edit, length: edit.replacement.utf16.count)
-            } else {
-                applied.append(edit)
-            }
+            return
+        }
+        var changes = self.changes ?? change
+        if self.changes != nil { changes.append(change) }
+        self.changes = changes
+        if textView.hasMarkedText() {
+            guard let edit = forwardedEdit(for: changes) else { return discardHistory() }
+            forwards = []
+            self.changes = nil
+            composition = Composition(original: edit, length: edit.replacement.utf16.count)
+        } else if forwardedEdit(for: changes) == nil, !forwards.contains(where: { $0.covers(changes.original) }) {
+            discardHistory()
+        }
+    }
+
+    private func lengthAdjusted() {
+        if isReplaying {
+            replayBuffer.hasDiverged = true
         } else {
             discardHistory()
         }
     }
 
-    /// The forwarded edit that produced this change of the storage. Changing attributes in the
-    /// same `beginEditing()` group widens `range`. Then several forwards can fit, for example a
-    /// refused one inside the callback of another, and guessing could record the wrong text.
-    private func forwardedEdit(for range: NSRange, changeInLength: Int) -> PendingChange? {
+    /// The forwarded edit that explains `changes` completely.
+    private func forwardedEdit(for changes: Replacement) -> PendingChange? {
+        let string = textView.nsMutableString
         let fitting = forwards.reversed().compactMap { forward -> PendingChange? in
             guard case .edit(let edit) = forward,
-                  edit.replacement.utf16.count - edit.affectedRange.length == changeInLength,
-                  range.location <= edit.replacedRange.location,
-                  edit.replacedRange.upperBound <= range.upperBound,
-                  textView.nsMutableString.substring(with: edit.replacedRange).utf16.elementsEqual(edit.replacement.utf16)
+                  edit.replacement.utf16.count - edit.affectedRange.length == changes.changeInLength,
+                  edit.replacedRange.upperBound <= string.length,
+                  string.substring(with: edit.replacedRange).utf16.elementsEqual(edit.replacement.utf16)
             else { return nil }
             return edit
         }
-        if let exact = fitting.first(where: { $0.replacedRange == range }) { return exact }
-        guard let latest = fitting.first,
-              fitting.allSatisfy({ $0.affectedRange == latest.affectedRange }) else { return nil }
+        // Nothing outside the edit changed, and inside is its replacement.
+        if let proven = fitting.first(where: { $0.affectedRange.contains(changes.original) }) { return proven }
+        // Attributes changed in the same `beginEditing()` group widen the range. Then characters
+        // around the edit could have changed as well. Trust the host unless edits are ambiguous.
+        let widened = fitting.filter { changes.original.contains($0.affectedRange) }
+        guard let latest = widened.first,
+              widened.allSatisfy({ $0.affectedRange == latest.affectedRange }),
+              !forwards.contains(where: { if case .multipleRanges = $0 { true } else { false } })
+        else { return nil }
         return latest
     }
 
     private func discardHistory() {
         log = OperationLog()
-        applied = []
+        forwards = []
+        changes = nil
         composition?.isDiverged = true
     }
 
-    private func commitApplied() {
-        let edits = applied
-        applied = []
-        for edit in edits { record(edit) }
+    private func recordChanges() {
+        guard let changes else { return }
+        guard let edit = forwardedEdit(for: changes) else { return discardHistory() }
+        self.changes = nil
+        forwards = []
+        record(edit)
     }
 
     private func record(_ edit: PendingChange) {
@@ -265,27 +325,43 @@ public final class NSTextViewOperationLogBridge {
     }
 }
 
-/// Reports character changes of one text storage before layout and attribute fixing see them.
+/// Reports character changes of one text storage. The range is read before attribute fixing widens
+/// it. The storage's delegate can still change characters after that.
 @MainActor
 private final class TextStorageObserver: NSObject {
     var onCharacterEdit: ((_ range: NSRange, _ changeInLength: Int) -> Void)?
+    /// The delegate added or removed characters after `onCharacterEdit`.
+    var onLengthAdjusted: (() -> Void)?
+    private var reportedChangeInLength = 0
 
     weak var storage: NSTextStorage? {
-        willSet { NotificationCenter.default.removeObserver(self) }
         didSet {
+            let center = NotificationCenter.default
+            center.removeObserver(self)
             guard let storage else { return }
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(willProcessEditing),
-                name: NSTextStorage.willProcessEditingNotification,
-                object: storage
-            )
+            center.addObserver(self, selector: #selector(willProcess), name: NSTextStorage.willProcessEditingNotification, object: storage)
+            center.addObserver(self, selector: #selector(didProcess), name: NSTextStorage.didProcessEditingNotification, object: storage)
         }
     }
 
-    @objc private func willProcessEditing() {
-        guard let storage, storage.editedMask.contains(.editedCharacters) else { return }
-        onCharacterEdit?(storage.editedRange, storage.changeInLength)
+    // A storage detached from its view may be edited on any thread.
+    @objc private nonisolated func willProcess() {
+        guard Thread.isMainThread else { return }
+        MainActor.assumeIsolated {
+            guard let storage else { return }
+            reportedChangeInLength = storage.changeInLength
+            guard storage.editedMask.contains(.editedCharacters) else { return }
+            onCharacterEdit?(storage.editedRange, storage.changeInLength)
+        }
+    }
+
+    @objc private nonisolated func didProcess() {
+        guard Thread.isMainThread else { return }
+        MainActor.assumeIsolated {
+            guard let storage, storage.changeInLength != reportedChangeInLength else { return }
+            reportedChangeInLength = storage.changeInLength
+            onLengthAdjusted?()
+        }
     }
 }
 
@@ -316,12 +392,13 @@ extension NSTextViewOperationLogBridge {
     /// torn state. Do not snapshot from a change callback fired by replay, and do not snapshot
     /// mid-composition; wait until ``undo()``/``redo()`` returns and the composition commits or
     /// cancels. Resolving an active composition here is not an option because the user may still
-    /// cancel it, which would fabricate a commit that never happened. Edits that still wait for
+    /// cancel it, which would fabricate a commit that never happened. An edit that still waits for
     /// ``textDidChange()`` and a composition unmarked without one are recorded first.
     public func sendableSnapshot() -> SendableRopeBuffer {
         precondition(!isReplaying, "sendableSnapshot() called during undo/redo replay: the view holds post-replay content while the log cursor is pre-replay; snapshot only after undo()/redo() returns")
         precondition(!textView.hasMarkedText(), "sendableSnapshot() called during marked-text composition: the uncommitted composition is in the view but not in the log; snapshot only after the composition commits or cancels")
-        commitApplied()
+        followTextStorage()
+        recordChanges()
         finishComposition()
         var snapshot = SendableRopeBuffer(textView.string)
         snapshot.selectedRange = textView.selectedRange
@@ -352,12 +429,15 @@ extension NSTextViewOperationLogBridge {
     }
 
     /// Whether the view accepts a replay now.
-    private var canReplay: Bool { textView.isEditable && !textView.hasMarkedText() }
+    private var canReplay: Bool {
+        textView.isEditable && !textView.hasMarkedText() && storageObserver.storage === textView.textStorage
+    }
 
     private func replay(_ body: (inout OperationLog, ReplayingNSTextViewBuffer) throws(BufferAccessFailure) -> Void) {
-        guard !isReplaying, canReplay else { return }
+        guard !isReplaying else { return }
         followTextStorage()
-        commitApplied()
+        guard canReplay else { return }
+        recordChanges()
         finishComposition()
         forwards = []
         isReplaying = true
@@ -412,9 +492,9 @@ extension NSTextViewOperationLogBridge: PuppetUndoManagerDelegate {
 /// anything but the replay has changed characters.
 @MainActor
 final class ReplayingNSTextViewBuffer: NSTextViewBuffer {
-    private var expected: (range: NSRange, changeInLength: Int)?
+    private var expected: (range: NSRange, changeInLength: Int, content: String)?
     private(set) var hasChangedText = false
-    private(set) var hasDiverged = false
+    var hasDiverged = false
 
     func beginReplay() {
         expected = nil
@@ -422,9 +502,11 @@ final class ReplayingNSTextViewBuffer: NSTextViewBuffer {
         hasDiverged = false
     }
 
+    /// Attributes changed in the same `beginEditing()` group widen `range`.
     func charactersChanged(in range: NSRange, changeInLength: Int) {
         hasChangedText = true
-        if let expected, expected == (range, changeInLength) {
+        if let expected, expected.changeInLength == changeInLength, range.contains(expected.range),
+           textView.nsMutableString.substring(with: expected.range).utf16.elementsEqual(expected.content.utf16) {
             self.expected = nil
         } else {
             hasDiverged = true
@@ -448,7 +530,7 @@ final class ReplayingNSTextViewBuffer: NSTextViewBuffer {
             throw BufferAccessFailure.modificationForbidden(in: range)
         }
         let length = content.utf16.count
-        expected = (NSRange(location: range.location, length: length), length - range.length)
+        expected = (NSRange(location: range.location, length: length), length - range.length, content)
         try edit()
         expected = nil
         textView.didChangeText()

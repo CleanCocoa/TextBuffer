@@ -4,24 +4,30 @@ import TextBuffer
 
 /// Drive a text view whose delegate refuses edits, starts others inside its callbacks, composes
 /// marked text, and undoes at any moment. The recorded history must always fit the text and lead
-/// only to texts the view has shown. It may shrink only when characters changed inside another
-/// edit's callback, in several ranges, or beside marked text.
+/// only to texts the view has shown. It may be discarded only when characters changed inside
+/// another edit's callback, in several ranges, or beside marked text, or when a callback
+/// interfered with a replay. Until then it must lead back to the initial text, and undo and redo
+/// must produce the text and selection it predicts.
 /// Any bytes form a valid script. The same bytes always replay the same steps.
 @MainActor
 public func textViewHistory(_ input: [UInt8]) throws {
     let host = Host(input)
+    var isComplete = true
     while !host.isDone {
         let before = host.bridge.log.undoableCount
         host.mayDiscard = false
+        host.didUndo = false
         let step = host.step(depth: 0)
         let log = host.bridge.log
         func fail(_ what: String) -> RuleFailure {
             RuleFailure("\(what) after \(step), steps \(host.trace), text \(host.view.string.debugDescription), history \(log.history.map(\.operations)) at \(log.cursor)")
         }
-        guard log.undoableCount >= before || host.mayDiscard else { throw fail("history lost") }
+        if let mismatch = host.replayMismatch { throw fail(mismatch) }
+        guard log.undoableCount >= before - (host.didUndo ? 1 : 0) || host.mayDiscard else { throw fail("history lost") }
+        if host.mayDiscard { isComplete = false }
         if host.view.hasMarkedText() { continue }
         let current = host.bridge.sendableSnapshot()
-        for undo in [true, false] {
+        for undo in [false, true] {
             var text = Array(current.content.utf16)
             let groups = undo
                 ? Array(current.log.history[..<current.log.cursor].reversed()) : Array(current.log.history[current.log.cursor...])
@@ -38,6 +44,9 @@ public func textViewHistory(_ input: [UInt8]) throws {
                 guard host.shown.contains(text) else {
                     throw fail("\(undo ? "undo" : "redo") leads to \(String(decoding: text, as: UTF16.self).debugDescription), never shown,")
                 }
+            }
+            guard !undo || !isComplete || text.elementsEqual(Host.initial.utf16) else {
+                throw fail("undoing everything leads to \(String(decoding: text, as: UTF16.self).debugDescription)")
             }
         }
     }
@@ -57,13 +66,18 @@ private final class Host: NSObject, NSTextViewDelegate {
     let bridge: NSTextViewOperationLogBridge
     private(set) var shown: Set<[UInt16]> = []
     private(set) var trace: [String] = []
+    static let initial = "abcd"
     var mayDiscard = false
+    var didUndo = false
+    private(set) var replayMismatch: String?
+    /// A callback refused an edit or took a step of its own.
+    private var interfered = false
     private var bytes: ArraySlice<UInt8>
     private var depth = 0
 
     init(_ input: [UInt8]) {
         bytes = input[...]
-        view.string = "abcd"
+        view.string = Self.initial
         bridge = NSTextViewOperationLogBridge(textView: view)
         super.init()
         view.delegate = self
@@ -93,11 +107,33 @@ private final class Host: NSObject, NSTextViewDelegate {
         // AppKit raises an exception when a nested step made its range invalid and the edit goes on.
         let length = view.string.utf16.count
         let accepted = decision != 0 && decision != 1 && ranges.allSatisfy { $0.rangeValue.upperBound <= length }
+        if !accepted || decision == 2 { interfered = true }
         trace.append(accepted ? "accept" : "refuse")
         return accepted
     }
 
     func textDidChange(_ notification: Notification) { bridge.textDidChange() }
+
+    private func replay(undo: Bool) {
+        // Marked text blocks a replay. Inside a callback the pending edit overtakes it.
+        guard depth == 0, !view.hasMarkedText() else {
+            mayDiscard = true
+            return undo ? bridge.undo() : bridge.redo()
+        }
+        var predicted = bridge.sendableSnapshot()
+        if undo { predicted.undo() } else { predicted.redo() }
+        interfered = false
+        didUndo = undo
+        if undo { bridge.undo() } else { bridge.redo() }
+        guard !interfered else {
+            mayDiscard = true
+            return
+        }
+        if !view.string.utf16.elementsEqual(predicted.content.utf16) || view.selectedRange != predicted.selectedRange
+            || bridge.log != predicted.log {
+            replayMismatch = "expected \(predicted.content.debugDescription) selecting \(predicted.selectedRange)"
+        }
+    }
 
     @discardableResult
     func step(depth: Int) -> String {
@@ -131,13 +167,8 @@ private final class Host: NSObject, NSTextViewDelegate {
                     .foregroundColor, value: NSColor.red, range: NSRange(location: range.location, length: end - range.location))
             }
             view.didChangeText()
-        case 8:
-            mayDiscard = true
-            bridge.undo()
-        case 9:
-            // A refused later part of a group discards the history.
-            mayDiscard = true
-            bridge.redo()
+        case 8: replay(undo: true)
+        case 9: replay(undo: false)
         case 10:
             guard length >= 4 else { break }
             let ranges = [NSRange(location: 0, length: 1), NSRange(location: 2, length: 1)]

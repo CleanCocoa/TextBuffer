@@ -212,5 +212,112 @@ private final class Host: NSObject, NSTextViewDelegate {
         #expect(host.undone() == "zab")
         #expect(!host.bridge.log.canUndo)
     }
+
+    @Test(arguments: [
+        ("hello brave world", 0, 11, [(6, 0, "brave ")]),
+        ("bye world", 0, 5, [(0, 5, ""), (0, 0, "bye")]),
+        ("  hello  world", 0, 11, [(6, 0, " "), (0, 0, "  ")]),
+    ] as [(String, Int, Int, [(Int, Int, String)])])
+    func `a forwarded edit applied in smaller steps is one undo step`(
+        result: String, location: Int, length: Int, steps: [(Int, Int, String)]
+    ) {
+        for grouped in [false, true] {
+            let host = Host("hello world")
+            host.insert("!", at: 11)
+            let storage = host.view.textStorage!
+            let replacement = String(result.dropLast(11 - length))
+            #expect(host.view.shouldChangeText(in: NSRange(location: location, length: length), replacementString: replacement))
+            if grouped { storage.beginEditing() }
+            for (location, length, text) in steps {
+                storage.replaceCharacters(in: NSRange(location: location, length: length), with: text)
+            }
+            if grouped { storage.endEditing() }
+            host.view.didChangeText()
+            #expect(host.view.string == result + "!")
+            #expect(host.undone() == "hello world!")
+            #expect(host.undone() == "hello world")
+        }
+    }
+
+    @Test func `an edit applied only in part discards the history`() {
+        let host = Host("hello")
+        host.insert("!", at: 5)
+        #expect(host.view.shouldChangeText(in: NSRange(location: 0, length: 5), replacementString: "bye"))
+        host.view.textStorage!.deleteCharacters(in: NSRange(location: 0, length: 5))
+        host.view.didChangeText()
+        #expect(!host.bridge.log.canUndo)
+    }
+
+    @Test func `a storage delegate that adds characters discards the history`() {
+        let host = Host("ab")
+        host.insert("c", at: 2)
+        let spaces = TabsToSpaces()
+        host.view.textStorage!.delegate = spaces
+        host.insert("\t", at: 1)
+        #expect(host.view.string == "a    bc")
+        #expect(!host.bridge.log.canUndo)
+    }
+
+    @Test func `highlighting while the storage processes an edit keeps the history`() {
+        let host = Host("")
+        host.view.layoutManager!.replaceTextStorage(HighlightingStorage())
+        host.insert("hello", at: 0)
+        host.insert("a", at: 5)
+        host.insert("b", at: 6)
+        #expect(host.undone() == "hello")
+        host.bridge.redo()
+        #expect(host.view.string == "helloab")
+        host.compose("n", at: 2, replacing: 1)
+        host.compose("ni", at: 2)
+        host.view.insertText("に", replacementRange: .notFound)
+        #expect(host.view.string == "heにloab")
+        #expect(host.undone() == "helloab")
+        #expect(host.undone() == "hello")
+        #expect(host.undone() == "")
+    }
+
+    @Test func `a snapshot after exchanging the storage carries no foreign history`() {
+        let host = Host("hello")
+        host.insert("!", at: 5)
+        host.view.layoutManager!.replaceTextStorage(NSTextStorage(string: "x"))
+        #expect(!host.bridge.enableSystemUndoIntegration().canUndo)
+        let snapshot = host.bridge.sendableSnapshot()
+        #expect(snapshot.content == "x")
+        #expect(!snapshot.canUndo)
+    }
+}
+
+private final class TabsToSpaces: NSObject, NSTextStorageDelegate {
+    func textStorage(
+        _ storage: NSTextStorage, willProcessEditing mask: NSTextStorageEditActions, range: NSRange, changeInLength: Int
+    ) {
+        storage.mutableString.replaceOccurrences(of: "\t", with: "    ", range: range)
+    }
+}
+
+private final class HighlightingStorage: NSTextStorage {
+    private let text = NSMutableAttributedString()
+    override var string: String { text.string }
+
+    override func attributes(at location: Int, effectiveRange: NSRangePointer?) -> [NSAttributedString.Key: Any] {
+        text.attributes(at: location, effectiveRange: effectiveRange)
+    }
+
+    override func replaceCharacters(in range: NSRange, with string: String) {
+        text.replaceCharacters(in: range, with: string)
+        edited(.editedCharacters, range: range, changeInLength: string.utf16.count - range.length)
+    }
+
+    override func setAttributes(_ attributes: [NSAttributedString.Key: Any]?, range: NSRange) {
+        text.setAttributes(attributes, range: range)
+        edited(.editedAttributes, range: range, changeInLength: 0)
+    }
+
+    override func processEditing() {
+        if editedMask.contains(.editedCharacters) {
+            addAttribute(.foregroundColor, value: NSColor.red, range: NSRange(location: 0, length: length))
+        }
+        super.processEditing()
+    }
 }
 #endif

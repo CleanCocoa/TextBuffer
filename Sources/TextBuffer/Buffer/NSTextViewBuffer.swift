@@ -127,9 +127,9 @@ open class NSTextViewBuffer: @MainActor Buffer, @MainActor TextAnalysisCapable {
     /// replacement string — the AppKit contract for an attribute-only change.
     ///
     /// - Warning: Character mutations inside `block` make an attached
-    ///   ``NSTextViewOperationLogBridge`` discard its history. With a live bridge, mutate
-    ///   characters through ``insert(_:at:)``, ``delete(in:)``, or ``replace(range:with:)``
-    ///   instead, and reserve this method for attribute-only changes.
+    ///   ``NSTextViewOperationLogBridge`` discard its history. Reserve this method for
+    ///   attribute-only changes. To keep the history, announce the edit with the view's
+    ///   `shouldChangeText(in:replacementString:)` and finish it with `didChangeText()`.
     @inlinable
     open func modifying<T>(affectedRange: NSRange, _ block: () -> T) throws(BufferAccessFailure) -> T {
         try textView.nsMutableString.validateEdit(affectedRange)

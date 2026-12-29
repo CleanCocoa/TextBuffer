@@ -5,7 +5,7 @@
 ### Breaking changes since 0.12.0
 
 - **Text edits require Unicode scalar boundaries.** Inserting between surrogate halves, deleting one half or replacing a range that splits a pair now throws `BufferAccessFailure`. This includes empty ranges, selection-based insertion and the affected range of `modifying`. The built-in throwing buffers and undo wrappers reject the request before callbacks or changes to text, selection, undo or redo. Use ranges derived from the current text. In `a🎉`, delete the emoji with `NSRange(location: 1, length: 2)`. Neither one-unit half is valid. Scalar-aligned edits inside a grapheme remain available. Public composed reads and the raw nonthrowing `TextRope` API retain their separate contracts.
-- **`NSTextViewOperationLogBridge` discards its history when characters change without a forwarded edit.** This includes setting `string` on the view, edits inside `modifying(affectedRange:_:)`, and several forwarded edits inside one `beginEditing()` group. Before, the history silently stopped matching the text. Forward each edit through the delegate callbacks to keep it.
+- **`NSTextViewOperationLogBridge` discards its history when characters change without a forwarded edit.** This includes setting `string` on the view, the mutating methods of `NSTextViewBuffer`, edits inside `modifying(affectedRange:_:)`, a second view on the same text storage, and several forwarded edits or an undo inside one `beginEditing()` group. Before, the history silently stopped matching the text. To keep it, announce each edit with the view's `shouldChangeText(in:replacementString:)` and finish it with `didChangeText()`. The edit may be applied in several steps.
 
 ### Added
 
