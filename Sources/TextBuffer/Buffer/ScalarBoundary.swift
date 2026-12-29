@@ -24,7 +24,10 @@ extension NSString {
 extension TextRope {
     @usableFromInline
     func validateEdit(_ span: NSRange) throws(BufferAccessFailure) {
-        try span.validateEdit(length: utf16Count) { utf16CodeUnits(in: $0..<$0 + 1)[0] }
+        try span.validateEdit(length: utf16Count) { offset in
+            let (chunk, local) = characterChunk(at: offset)
+            return chunk.utf16[String.Index(utf16Offset: local, in: chunk)]
+        }
     }
 }
 

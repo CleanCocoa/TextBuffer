@@ -9,7 +9,9 @@ extension TextRope {
             let position = findLeaf(utf16Offset: offset)
             let chunk = position.node.chunk
             let index = String.Index(utf16Offset: position.offsetInLeaf, in: chunk)
-            guard let scalar = index.samePosition(in: chunk.unicodeScalars) else { break }
+            // All regional indicators start with the same lead surrogate.
+            guard chunk.utf16[index] == 0xD83C,
+                  let scalar = index.samePosition(in: chunk.unicodeScalars) else { break }
             let run = chunk.unicodeScalars[scalar...].prefix { (0x1F1E6...0x1F1FF).contains($0.value) }
             guard !run.isEmpty else { break }
             result.unicodeScalars.append(contentsOf: run)
