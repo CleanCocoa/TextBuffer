@@ -52,4 +52,15 @@ final class ContextualSeamTests: XCTestCase {
             verifyTreeInvariants(rope)
         }
     }
+
+    func testCombiningPasteAtSeam() {
+        for count in [1000, 1025] {
+            let half = String(repeating: "a", count: 2048)
+            let marks = String(repeating: "\u{301}", count: count)
+            var rope = TextRope(half + half)
+            rope.insert(marks, at: 2048)
+            XCTAssertTrue(rope.content.utf16.elementsEqual((half + marks + half).utf16))
+            verifyTreeInvariants(rope)
+        }
+    }
 }

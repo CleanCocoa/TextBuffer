@@ -90,37 +90,28 @@ extension TextRope.Node {
 
         let low = max(minChunkUTF8, count - maxChunkUTF8)
         let high = min(maxChunkUTF8, count - minChunkUTF8)
-        if let mid = boundary(in: slice, nearest: (count + 1) / 2, within: low...high) {
+        if low <= high, let mid = boundary(in: slice, nearest: (count + 1) / 2, within: low...high) {
             return [slice[slice.startIndex..<mid], slice[mid...]]
         }
 
-        if count >= 3 * minChunkUTF8,
-           let first = boundary(in: slice, nearest: count / 3, within: 1...(count - 2)) {
-            let firstOffset = slice.utf8.distance(from: slice.utf8.startIndex, to: first)
-            if let second = boundary(in: slice, nearest: 2 * count / 3, within: (firstOffset + 1)...(count - 1)) {
+        if count >= 3 * minChunkUTF8, count <= 3 * maxChunkUTF8,
+           let first = boundary(in: slice, nearest: count / 3, within: minChunkUTF8...min(maxChunkUTF8, count - 2 * minChunkUTF8)) {
+            let offset = slice.utf8.distance(from: slice.utf8.startIndex, to: first)
+            let low = max(offset + minChunkUTF8, count - maxChunkUTF8)
+            let high = min(offset + maxChunkUTF8, count - minChunkUTF8)
+            if low <= high, let second = boundary(in: slice, nearest: 2 * count / 3, within: low...high) {
                 return [slice[slice.startIndex..<first], slice[first..<second], slice[second...]]
             }
         }
 
-        if let mid = minimalShortfallSplitPoint(in: slice) {
-            return [slice[slice.startIndex..<mid], slice[mid...]]
-        }
-
-        // A single cluster spans the whole hard window: emit it whole (ADR-012), with any
-        // prefix and suffix as starvation-justified chunks.
-        let windowStart = count - maxChunkUTF8
-        var clusterStart = slice.startIndex
-        if windowStart >= 2, let beforeCluster = boundary(in: slice, nearest: windowStart - 1, within: 1...(windowStart - 1)) {
-            clusterStart = beforeCluster
-        }
-        let clusterEnd = slice.index(after: clusterStart)
+        // A wide cluster can rule out both balanced splits. Reuse construction's
+        // whole-cluster rule, including its minimum-shortfall residual split.
+        var remaining = slice
         var chunks: [Substring] = []
-        if clusterStart > slice.startIndex {
-            chunks.append(slice[slice.startIndex..<clusterStart])
-        }
-        chunks.append(slice[clusterStart..<clusterEnd])
-        if clusterEnd < slice.endIndex {
-            chunks.append(slice[clusterEnd...])
+        while !remaining.isEmpty {
+            let end = leadingChunkEnd(in: remaining)
+            chunks.append(remaining[..<end])
+            remaining = remaining[end...]
         }
         return chunks
     }

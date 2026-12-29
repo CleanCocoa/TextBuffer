@@ -314,3 +314,7 @@ On 15bbb8e insert e followed by 600 U+0301 at 11240 in 18432 a. The 1000-byte ch
 ### DEF-034: A deletion can increase node fan-out — `fixed`
 
 On 2994071, delete 16379..<16380 in 16376 a + 👩 + U+200D + hyphen + 💻 + 16380 b. The new grapheme forces a three-way split of two leaves. The merged parents hold 17 children and halving emits a node of nine (limit eight). The same error occurs inside one full root or child. Use the existing multi-way split for combined parents and propagate overflow after deletion up to the root. See both `testJoinedEmojiExpandsFull` cases.
+
+### DEF-035: Rebalancing assumes a cluster fits the split window — `fixed`
+
+On 2541653 insert U+0301 at offset 2048 of 4096 ASCII a, repeated 1000 or 1025 times. The three-way split at 1000 marks yielded a mergeable 682-byte leaf and a 2049-byte leaf holding multiple Characters. At 1025 marks, the joined leaves exceed 4096 bytes and forming the two-way search range traps. Search only feasible windows, check all three chunk sizes and carve whole clusters when a balanced split is impossible. See `testCombiningPasteAtSeam`.
