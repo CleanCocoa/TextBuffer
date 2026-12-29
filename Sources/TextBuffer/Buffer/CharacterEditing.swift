@@ -129,15 +129,22 @@ private enum CharacterAction {
     case none
 }
 
+/// The text of exactly this range. Public reads expand to composed sequences.
+private typealias ExactRead = (NSRange) throws(BufferAccessFailure) -> String
+
 extension CharacterEditing {
-    private func replacement(_ span: NSRange, with text: String) throws(BufferAccessFailure) -> CharacterAction {
-        if span.length == text.utf16.count, try content(in: span).utf16.elementsEqual(text.utf16) {
+    private func replacement(
+        _ span: NSRange, with text: String, reading read: ExactRead
+    ) throws(BufferAccessFailure) -> CharacterAction {
+        if span.length == text.utf16.count, try read(span).utf16.elementsEqual(text.utf16) {
             return .select(NSRange(location: span.endLocation, length: 0))
         }
         return .edit(CharacterChange(span: span, text: text))
     }
 
-    fileprivate func plan(_ command: CharacterCommand) throws(BufferAccessFailure) -> CharacterAction {
+    fileprivate func plan(
+        _ command: CharacterCommand, reading read: ExactRead
+    ) throws(BufferAccessFailure) -> CharacterAction {
         let selection = selectedRange
         let outer = try expandingToCharacterBoundaries(selection)
         let at = selection.utf16Start
@@ -164,10 +171,10 @@ extension CharacterEditing {
             guard let span = try characterRange(at: position), span.utf16Start == position else {
                 throw .invalidBoundary("Character", in: NSRange(location: position.rawValue, length: 0))
             }
-            return try replacement(span, with: String(value))
+            return try replacement(span, with: String(value), reading: read)
         case .replaceSelection(let text):
             if selection.length == 0 && text.isEmpty { return .none }
-            return try replacement(selection, with: text)
+            return try replacement(selection, with: text, reading: read)
         case .deleteBackward, .deleteForward:
             let backward: Bool
             if case .deleteBackward = command { backward = true } else { backward = false }
@@ -230,7 +237,7 @@ extension CharacterEditing where Self: Buffer {
 
 extension MutableStringBuffer {
     public func perform(_ command: CharacterCommand) throws(BufferAccessFailure) {
-        switch try plan(command) {
+        switch try plan(command, reading: { storage.substring(with: $0) }) {
         case .none: return
         case .select(let range): selectedRange = range
         case .edit(let change):
@@ -251,7 +258,7 @@ extension RopeBuffer: CharacterEditingStorage {
     }
 
     public func perform(_ command: CharacterCommand) throws(BufferAccessFailure) {
-        switch try plan(command) {
+        switch try plan(command, reading: { rope.content(in: $0) }) {
         case .none: return
         case .select(let range): selectedRange = range
         case .edit(let change):
@@ -272,7 +279,7 @@ extension SendableRopeBuffer: CharacterEditing {
     }
 
     public mutating func perform(_ command: CharacterCommand) throws(BufferAccessFailure) {
-        switch try plan(command) {
+        switch try plan(command, reading: { rope.content(in: $0) }) {
         case .none: return
         case .select(let range): selectedRange = range
         case .edit(let change):
@@ -294,7 +301,7 @@ extension TransferableUndoable: @MainActor CharacterEditing where Base: Characte
     }
 
     public func perform(_ command: CharacterCommand) throws(BufferAccessFailure) {
-        switch try plan(command) {
+        switch try plan(command, reading: base.contentForUndo) {
         case .none: return
         case .select(let range): base.selectedRange = range
         case .edit(let change):
@@ -318,7 +325,7 @@ extension Undoable: @MainActor CharacterEditing where Base: CharacterEditingStor
     }
 
     public func perform(_ command: CharacterCommand) throws(BufferAccessFailure) {
-        switch try plan(command) {
+        switch try plan(command, reading: base.contentForUndo) {
         case .none: return
         case .select(let range): base.selectedRange = range
         case .edit(let change):

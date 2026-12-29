@@ -356,3 +356,7 @@ On d80c2bf insert a, set `isEditable` to false and call `undo()` on the bridge, 
 ### DEF-042: Building a rope from an NSString takes quadratic time — `fixed`
 
 On d62bd11 pass `NSTextStorage(string: text).string` to `TextRope(_:)`. In a debug build 1, 2 and 4 MB took 0.7, 3.2 and 9.7 s, against 0.01 to 0.06 s for the same native string. The string of a text view is bridged, so buffers and snapshots made from large views were affected. Each lookup of a UTF-8 offset in such a string starts over. The initializer now copies the string to contiguous UTF-8 first, and 4 MB take 0.2 s. No test measures time.
+
+### DEF-043: Replacing a Character with itself can become an undo step — `fixed`
+
+Found by the first long coverage-guided run on 5ef2430, minimized by hand. In e + U+0301 + U+200D + é call `replaceCharacter(at: .start, with:)` with the first Character itself. The text stayed right, but an empty step was recorded and redo was lost, against ADR-015. The comparison used `content(in:)`, which expands to Foundation's composed sequences and returned the é as well. It now reads exactly the replaced range. The input `[18,51,14,81,249,51,14,125,121,35]` for the rule `commands` failed the same way. See `testIdenticalReplacementBesideJoinerPreservesRedo`.
