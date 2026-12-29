@@ -265,3 +265,8 @@ Start from main in a fresh lease. Use ADR-015, DEF-019 through DEF-028 and the e
 - Probe Prepend scalars next to regional indicators across subtrees, ZWJ joins after deleting a separator, caret changes after regrouping, nested delegate edits and veto → composition → cancellation. These are hypotheses. No additional Unicode failure is confirmed.
 - Check source conversion against `index.utf16Offset(in: source)` for valid String and Substring indices. Run `sh docs/spikes/typed-offsets/check-api.sh` after a release build for invalid client spellings. Never manufacture foreign String indices.
 - Preserve each failure's seed, initial UTF-16, operation stream, revision and minimized replay. Shrink the text and operations while preserving the failure class. Add a red regression and DEFECTS entry before a fix. Report steps, distinct failures, fixes and coverage. Verify the fuzzer actually executes instrumented edits with a known failing control. Bound artifacts, stop workers with their parent and use the shared conductor lock for heavy runs.
+
+### Property testing progress
+
+- [x] Isolate the generator in [Properties](Properties/README.md). Against 7b7e7bd a planted caret error shrank from 18 edits to one in 17 iterations. The fixed seed reproduced the same error. Normal control passed.
+- [ ] Share editor and raw-rope checks with the coverage driver, verify the historical regression and record the targeted probes below.
