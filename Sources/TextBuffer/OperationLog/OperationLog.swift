@@ -95,52 +95,61 @@ public struct OperationLog: Sendable, Equatable {
     }
 
     public mutating func undo<B: Buffer>(on buffer: B) -> NSRange? where B.Range == NSRange, B.Content == String {
-        guard canUndo else { return nil }
-        isCoalescing = false
-        cursor -= 1
-        let group = history[cursor]
+        do {
+            return try replayUndo(on: buffer)
+        } catch {
+            preconditionFailure("OperationLog invariant violated: undo replay failed — \(error)")
+        }
+    }
+
+    public mutating func redo<B: Buffer>(on buffer: B) -> NSRange? where B.Range == NSRange, B.Content == String {
+        do {
+            return try replayRedo(on: buffer)
+        } catch {
+            preconditionFailure("OperationLog invariant violated: redo replay failed — \(error)")
+        }
+    }
+}
+
+extension OperationLog {
+    /// Like ``undo(on:)`` for a buffer that may refuse. After an error, operations before the
+    /// refused one remain applied and the cursor has moved, so replay on a copy of the log.
+    mutating func replayUndo<B: Buffer>(on buffer: B) throws(BufferAccessFailure) -> NSRange?
+    where B.Range == NSRange, B.Content == String {
+        guard let group = popUndo() else { return nil }
         for operation in group.operations.reversed() {
-            do {
-                switch operation.kind {
-                case .insert(let content, let at):
-                    try buffer.delete(in: NSRange(location: at, length: content.utf16.count))
-                case .delete(let range, let deletedContent):
-                    try buffer.insert(deletedContent, at: range.location)
-                case .replace(let range, let oldContent, let newContent):
-                    try buffer.replace(range: NSRange(location: range.location, length: newContent.utf16.count), with: oldContent)
-                }
-            } catch {
-                preconditionFailure("OperationLog invariant violated: undo replay failed for \(operation.kind) — \(error)")
+            switch operation.kind {
+            case .insert(let content, let at):
+                try buffer.delete(in: NSRange(location: at, length: content.utf16.count))
+            case .delete(let range, let deletedContent):
+                try buffer.insert(deletedContent, at: range.location)
+            case .replace(let range, let oldContent, let newContent):
+                try buffer.replace(range: NSRange(location: range.location, length: newContent.utf16.count), with: oldContent)
             }
         }
         buffer.selectedRange = group.selectionBefore
         return group.selectionBefore
     }
 
-    public mutating func redo<B: Buffer>(on buffer: B) -> NSRange? where B.Range == NSRange, B.Content == String {
-        guard canRedo else { return nil }
-        isCoalescing = false
-        let group = history[cursor]
-        cursor += 1
+    /// Like ``redo(on:)`` for a buffer that may refuse. See ``replayUndo(on:)``.
+    mutating func replayRedo<B: Buffer>(on buffer: B) throws(BufferAccessFailure) -> NSRange?
+    where B.Range == NSRange, B.Content == String {
+        guard let group = popRedo() else { return nil }
         for operation in group.operations {
-            do {
-                switch operation.kind {
-                case .insert(let content, let at):
-                    try buffer.insert(content, at: at)
-                case .delete(let range, _):
-                    try buffer.delete(in: range)
-                case .replace(let range, _, let newContent):
-                    try buffer.replace(range: range, with: newContent)
-                }
-            } catch {
-                preconditionFailure("OperationLog invariant violated: redo replay failed for \(operation.kind) — \(error)")
+            switch operation.kind {
+            case .insert(let content, let at):
+                try buffer.insert(content, at: at)
+            case .delete(let range, _):
+                try buffer.delete(in: range)
+            case .replace(let range, _, let newContent):
+                try buffer.replace(range: range, with: newContent)
             }
         }
         guard let selectionAfter = group.selectionAfter else {
             preconditionFailure("OperationLog invariant violated: redo group missing selectionAfter")
         }
         buffer.selectedRange = selectionAfter
-        return group.selectionAfter
+        return selectionAfter
     }
 }
 

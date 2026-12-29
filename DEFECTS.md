@@ -334,3 +334,21 @@ On d80c2bf put e followed by 1500 combining acute accents after 4096 a and inser
 ### DEF-039: Deleting inside an oversized Character leaves an oversized leaf — `fixed`
 
 Found by review on d80c2bf, already present at d62bd11. Join 601 👩 with U+200D (4204 bytes, one Character) and delete the 300th joiner. The leaf keeps 4201 bytes but now holds two Characters, although a leaf may exceed 2048 bytes only as a single one. Text, counts and seams stayed right. Deletion reported only undersized leaves. It now divides an oversized leaf again, also when the root is that leaf. See `testDeletingInsideOversizedCharacterSplitsItsLeaf`. The generated rope edits missed it because no fragment held a Character that long with a joiner in the middle. With such a fragment, the fuzzer finds the fault on the old deletion within a minute.
+
+### DEF-040: The history bridge guesses edits from the order of callbacks — `fixed`
+
+Found by review on d80c2bf. All but the last case also occur on d62bd11. The delegate forwards every callback once. Expected texts are in `BridgeCallbackOrderTests`.
+
+- Insert a at 0, then bb at 0. Refuse an attribute change inside that callback. Undo gives ba, not a.
+- In ab replace all with zc. Inside that callback refuse z for the first unit. Undo gives ac, a text that never existed.
+- Call undo inside a `shouldChange` callback, or while text is marked. The recorded offsets no longer fit.
+- Edit elsewhere during a composition, or begin one inside another edit's callback. Undo removes text the user typed before.
+- Refuse an edit, then change attributes and insert inside that callback. The history is gone. DEF-037 introduced this.
+
+DEF-030 and DEF-037 each added rules for one callback order. They shared a premise: the order tells which edit happened. It does not, because AppKit reports no refusal. The text storage does report every character change with its range, on TextKit 1 and 2, before attribute fixing widens it. The bridge now records a change that matches a forward and discards the history when none matches (ADR-016). This replaces the count of superseded forwards.
+
+The `textViewHistory` property generates nested, refused, composed and undone edits on a real view. It fails on the previous bridge. The new one passed 60,000 scripts of up to 60 bytes. AppKit raises its own exceptions when marked text changes inside a composing callback, so the rule does not nest there. Live input methods remain T2.
+
+### DEF-041: Undo traps when the view refuses the replay — `fixed`
+
+On d80c2bf insert a, set `isEditable` to false and call `undo()` on the bridge, or refuse the replayed edit in the delegate. `OperationLog.undo` turned the refusal into a precondition failure. The bridge now replays with errors. It keeps the history when nothing changed and discards it when a later edit of the group was refused. The menu item is disabled for a read-only view. See `a read-only view refuses undo and keeps the history` and the three tests after it.
