@@ -1387,3 +1387,24 @@ func vetoThenCancelledComposition() {
     }
 }
 #endif
+
+#if os(macOS)
+@Test @MainActor
+func nestedEditsWithInterveningCommand() {
+    let (view, bridge) = makeBridgedTextView()
+    let start = NSRange(location: 0, length: 0)
+    bridge.shouldChangeText(in: start, replacementString: "b")
+    bridge.shouldChangeText(in: start, replacementString: "a")
+    type("c", replacing: start, in: view, forwardingTo: bridge)
+    view.insertText("a", replacementRange: start)
+    bridge.textDidChange()
+    #expect(!bridge.log.canUndo)
+    type("d", replacing: start, in: view, forwardingTo: bridge)
+    #expect(bridge.log.canUndo)
+    view.insertText("b", replacementRange: start)
+    bridge.textDidChange()
+    #expect(!bridge.log.canUndo)
+    bridge.undo()
+    #expect(view.string == "bdac")
+}
+#endif

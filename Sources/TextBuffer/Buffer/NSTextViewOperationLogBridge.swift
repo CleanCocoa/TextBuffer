@@ -70,17 +70,22 @@ public final class NSTextViewOperationLogBridge {
     private enum Stage {
         case idle
         case discard
-        case forwarded(PendingChange?, supersededEdit: Bool)
-
-        var hasEdit: Bool {
-            switch self {
-            case .idle, .forwarded(nil, _): false
-            case .discard, .forwarded(.some, _): true
-            }
-        }
+        case forwarded(PendingChange?)
     }
 
     private var stage = Stage.idle
+    // A superseded forward can be a veto or a reentrant edit. Only an
+    // unmatched commit proves the latter. Retain no text for these edits.
+    private var supersededEdits = 0
+
+    private func beginForward() {
+        switch stage {
+        case .idle, .forwarded(nil): break
+        case .discard, .forwarded(.some): supersededEdits += 1
+        }
+        stage = .idle
+    }
+
     private var compositionBaseline: PendingChange?
     private var isReplaying = false
     private let replayBuffer: ReplayingNSTextViewBuffer
@@ -113,8 +118,7 @@ public final class NSTextViewOperationLogBridge {
     /// folded into stale composition math.
     public func shouldChangeText(in affectedRange: NSRange, replacementString: String?) {
         guard !isReplaying else { return }
-        let superseded = stage.hasEdit
-        stage = .idle
+        beginForward()
         if replacementString != nil, (try? textView.nsMutableString.validateEdit(affectedRange)) == nil {
             stage = .discard
             return
@@ -133,7 +137,7 @@ public final class NSTextViewOperationLogBridge {
         }
         resolveStaleCompositionBaseline()
         guard let replacementString else {
-            stage = .forwarded(nil, supersededEdit: superseded)
+            stage = .forwarded(nil)
             log.breakCoalescing()
             return
         }
@@ -144,7 +148,7 @@ public final class NSTextViewOperationLogBridge {
             selectionBefore: textView.selectedRange,
             textLengthBefore: textView.nsMutableString.length
         )
-        stage = .forwarded(edit, supersededEdit: superseded)
+        stage = .forwarded(edit)
     }
 
     /// Stages a multi-range edit. Forward from
@@ -170,6 +174,7 @@ public final class NSTextViewOperationLogBridge {
         if affectedRanges.count == 1, replacementStrings.count == 1 {
             shouldChangeText(in: affectedRanges[0].rangeValue, replacementString: replacementStrings[0])
         } else {
+            beginForward()
             stage = .discard
         }
     }
@@ -178,6 +183,8 @@ public final class NSTextViewOperationLogBridge {
     /// `NSTextDelegate.textDidChange(_:)`. A second commit after
     /// overlapping delegate forwards invalidates history. An edit that was merely
     /// vetoed sends no second commit and leaves the new history available.
+    /// Forward each notification once. After a veto, a duplicate notification
+    /// is indistinguishable from an outer commit and can invalidate history.
     ///
     /// When the view's content is inconsistent with the staged edit — e.g. a multi-range edit
     /// like find-and-replace-all funneled more than one range through
@@ -197,17 +204,17 @@ public final class NSTextViewOperationLogBridge {
             log = OperationLog()
             return
         case .idle:
+            if supersededEdits > 0, compositionBaseline == nil, !textView.hasMarkedText() {
+                supersededEdits -= 1
+                log = OperationLog()
+                return
+            }
             pending = nil
-        case .forwarded(let edit, let superseded):
-            // A second forward can mean a veto or a nested edit. Only a
-            // second commit without another forward tells us it was nested.
-            stage = superseded ? .discard : .idle
+        case .forwarded(let edit):
+            stage = .idle
             pending = edit
         }
         if textView.hasMarkedText() {
-            // Further callbacks belong to this composition, including a
-            // cancellation that restores the baseline without a new forward.
-            stage = .idle
             if compositionBaseline == nil { compositionBaseline = pending }
             return
         }

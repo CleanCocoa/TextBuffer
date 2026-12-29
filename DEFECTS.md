@@ -322,3 +322,7 @@ On 2541653 insert U+0301 at offset 2048 of 4096 ASCII a, repeated 1000 or 1025 t
 ### DEF-036: Merge decisions go stale when either neighbor changes — `fixed`
 
 Two red cases on ff4bb54. In 1901 a + e + 900 combining acute accents + 99 a insert 74 combining acutes at 1901. The middle chunk has 149 bytes and could borrow from its left neighbor. In 800 a + e + 600 combining acutes + 300 a, append 1347 a and delete 2647..<3048. The 800-byte chunk can now merge with its 1224-byte neighbor. The one-way scan finalized both edges too early. Recheck all new adjacencies, including across inner nodes. See `testCombiningPasteLeavesMergeableMiddleChunk` and `testPreviouslyStarvedLeafCanMergeAfterRightNeighborShrinks`.
+
+### DEF-037: A second outer delegate commit can survive the first reset — `fixed`
+
+On e6e03b4 start empty, stage b, stage a, insert c, commit a, insert d, commit b, all at zero. The first reset forgot the still-outstanding b. Undo changed bdac into dac instead of leaving bdac alone. Count superseded forwards across intervening edits, including plural staging. AppKit does not report vetoes separately. A forward with no matching commit leaves a possible outer edit, so hosts must forward each real change exactly once. See `nestedEditsWithInterveningCommand`.
