@@ -211,8 +211,9 @@ public final class NSTextViewOperationLogBridge {
             return
         }
         defer { forgetChanges() }
+        guard let change = difference() else { return }
         if let composition {
-            record(composition)
+            record(composition, change)
             return
         }
         for case .edit(let edit) in forwards.reversed() where explains(edit.range, with: edit.replacement) {
@@ -220,7 +221,6 @@ public final class NSTextViewOperationLogBridge {
             replaceText(in: edit.range, with: edit.replacement)
             return
         }
-        guard let change = difference() else { return }
         log = OperationLog()
         replaceText(in: change.range, with: change.replacement)
     }
@@ -228,8 +228,7 @@ public final class NSTextViewOperationLogBridge {
     /// A cancelled composition restored the original text and records nothing. Any other is its
     /// own undo group, macOS per-clause style: it neither joins a preceding typing run nor opens
     /// one.
-    private func record(_ composition: Edit) {
-        guard let change = difference() else { return }
+    private func record(_ composition: Edit, _ change: (range: NSRange, replacement: String)) {
         var edit = Edit(range: change.range, replacement: change.replacement, selectionBefore: composition.selectionBefore)
         if let composed = currentContent(replacing: composition.range) {
             edit.range = composition.range
