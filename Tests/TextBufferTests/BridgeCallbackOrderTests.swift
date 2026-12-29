@@ -401,16 +401,27 @@ private final class Host: NSObject, NSTextViewDelegate {
         #expect(host.undone() == "abcd")
     }
 
-    @Test func `edits beside the second half of a surrogate pair can be undone`() {
-        let units: [UInt16] = [0x61, 0x62, 0xDF89, 0x63]
+    @Test func `joining two halves of a surrogate pair discards the history`() {
+        let units: [UInt16] = [0x61, 0xD83D, 0x78, 0xDE00, 0x62]
         let host = Host(String(utf16CodeUnits: units, count: units.count))
-        host.insert("x", at: 2)
-        #expect(Array(host.undone().utf16).count == 4)
-        #expect((host.view.string as NSString).character(at: 2) == 0xDF89)
+        host.insert("S", at: 5)
+        host.insert("", at: 2, replacing: 1)
+        #expect(host.view.string == "a😀bS")
+        #expect(host.bridge.sendableSnapshot().content == "a😀bS")
+        #expect(!host.bridge.log.canUndo)
+        host.insert("T", at: 5)
+        #expect(host.undone() == "a😀bS")
+    }
+
+    @Test func `a history that cannot be replayed does not block later edits`() {
+        let host = Host("ab")
+        host.insert("S", at: 2)
         host.insert(String(utf16CodeUnits: [0xDF89], count: 1), at: 1)
-        #expect(host.view.string.utf16.count == 5)
         host.bridge.undo()
-        #expect(host.view.string.utf16.count == 4)
+        host.bridge.undo()
+        #expect(!host.bridge.log.canUndo)
+        host.insert("T", at: 0)
+        #expect(host.bridge.log.canUndo)
     }
 
     @Test func `the log is empty as soon as it no longer fits the text`() {
@@ -476,6 +487,7 @@ private final class Host: NSObject, NSTextViewDelegate {
         let host = Host("hello")
         host.insert("!", at: 5)
         host.view.layoutManager!.replaceTextStorage(NSTextStorage(string: "x"))
+        #expect(!host.bridge.log.canUndo)
         #expect(!host.bridge.enableSystemUndoIntegration().canUndo)
         let snapshot = host.bridge.sendableSnapshot()
         #expect(snapshot.content == "x")

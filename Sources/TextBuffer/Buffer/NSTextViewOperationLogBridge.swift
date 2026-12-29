@@ -67,8 +67,12 @@ public final class NSTextViewOperationLogBridge {
     /// The mirrored undo history. A value type: copy it to snapshot or transfer undo state.
     ///
     /// An edit appears after ``textDidChange()``. Empty when the text changed in any way that no
-    /// forwarded edit explains.
+    /// forwarded edit explains. During a composition or an open `beginEditing()` group the log fits
+    /// the text from before. Use ``sendableSnapshot()`` to get a text and a log that fit each other.
     public var log: OperationLog {
+        guard storageObserver.storage === textView.textStorage || text == TextRope(textView.string) else {
+            return OperationLog()
+        }
         guard untouched != nil, composition == nil, !isReplaying, !textView.hasMarkedText(),
               explainingForward() == nil, difference() != nil else { return recorded }
         return OperationLog()
@@ -299,8 +303,9 @@ public final class NSTextViewOperationLogBridge {
         guard let untouched, (try? text.validateEdit(range)) != nil else { return false }
         let growth = textView.nsMutableString.length - text.utf16Count
         guard range.length + growth >= 0 else { return false }
-        let after = range.upperBound..<max(text.utf16Count - untouched.suffix, range.upperBound)
-        let before = min(untouched.prefix, range.location)..<range.location
+        // One unit more on each side, where a lone surrogate can have become half of a pair.
+        let after = range.upperBound..<min(text.utf16Count, max(text.utf16Count - untouched.suffix, range.upperBound) + 1)
+        let before = max(0, min(untouched.prefix, range.location) - 1)..<range.location
         return isEqual(after, shiftedBy: growth) && isEqual(before, shiftedBy: 0)
     }
 
@@ -488,13 +493,15 @@ extension NSTextViewOperationLogBridge {
         isReplaying = true
         defer { isReplaying = false }
         replayBuffer.hasChangedText = false
+        replayBuffer.wasRefused = false
         // Replay on a copy: mutating `log` directly would hold exclusive access on it while the view re-emits change callbacks, trapping any consumer that reads `log` from those callbacks.
         var replayed = recorded
         do {
             try body(&replayed, replayBuffer)
             recorded = replayed
         } catch {
-            if replayBuffer.hasChangedText { recorded = OperationLog() }
+            // A refusal can be temporary. Anything else would block the history for good.
+            if replayBuffer.hasChangedText || !replayBuffer.wasRefused { recorded = OperationLog() }
         }
         // Discards the history if a callback changed anything else.
         recordChanges()
@@ -552,6 +559,7 @@ final class ReplayingNSTextViewBuffer: NSTextViewBuffer {
     /// Whether nothing else changed since.
     var isUndisturbed: (() -> Bool)?
     var hasChangedText = false
+    var wasRefused = false
 
     private func perform(
         replacing range: NSRange,
@@ -559,7 +567,8 @@ final class ReplayingNSTextViewBuffer: NSTextViewBuffer {
         _ edit: () throws(BufferAccessFailure) -> Void
     ) throws(BufferAccessFailure) {
         try textView.nsMutableString.validateEdit(range)
-        guard textView.shouldChangeText(in: range, replacementString: content), isUndisturbed?() == true else {
+        wasRefused = !textView.shouldChangeText(in: range, replacementString: content)
+        guard !wasRefused, isUndisturbed?() == true else {
             throw BufferAccessFailure.modificationForbidden(in: range)
         }
         try edit()

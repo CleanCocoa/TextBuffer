@@ -28,8 +28,8 @@ Forwarding stays necessary. It separates edits the user can undo from changes by
 - An edit made inside the callback of another accepted edit is recorded like any other. Both can be undone.
 - Undo and redo do nothing during a composition.
 - An exchanged text storage keeps the history only if its text is equal.
-- `TextRope` holds U+FFFD for half a surrogate pair. Deleting such a half from the view and undoing puts U+FFFD there. A pair inserted as two halves discards the history at the second one.
-- `log` can be read at any time. It is empty when the text changed in a way no forwarded edit explains.
+- `TextRope` holds U+FFFD for half a surrogate pair. Deleting such a half from the view and undoing puts U+FFFD there. Joining two halves to a pair and editing directly before a lone second half discard the history.
+- `log` is empty when the text changed in a way no forwarded edit explains. During a composition or an open `beginEditing()` group it still fits the text from before.
 - An unannounced change that happens to equal an edit refused earlier becomes an undo step.
 
 ## Alternatives
