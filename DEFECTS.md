@@ -276,3 +276,23 @@ At 59dc7b3, testFlagPasteAfterUnpairedIndicator failed twice. A paste of 512 pai
 ### DEF-028: Choosing the same skin tone clears redo — `fixed`
 
 testChoosingCurrentSkinTonePreservesRedo failed in the first command implementation. An identical replacement registered a new operation. Compare exact UTF-16 content and only collapse the selection for an unchanged replacement.
+
+## Release compatibility review (2026-12-29)
+
+### DEF-029: External text view subclasses can lose source compatibility — `open`
+
+An external Swift 6 client compiled against 0.12.0. Against af84715 the same declaration fails with “overriding non-open instance method outside of its defining module”. In a separate checkout of each revision, run this macOS regression check from the package root.
+
+```sh
+swift build -j 4
+bin=$(swift build --show-bin-path)
+swiftc -swift-version 6 -typecheck -I "$bin" -I "$bin/Modules" - <<'SWIFT'
+import AppKit
+import TextBuffer
+final class Client: NSTextViewBuffer {
+    func wordRange(for r: NSRange) throws(BufferAccessFailure) -> NSRange { r }
+}
+SWIFT
+```
+
+The word-search optimization introduced a concrete public method at `NSTextViewBuffer.swift:54`. The old protocol default allowed a subclass to define its own same-named method. Adding `override` alone cannot fix this. Restore the default as the public entry point and investigate a separate internal storage provider that respects main-actor isolation. Retain the projected-content subclass test and repeat the journal's large-view word benchmark. Verify the unchanged external client compiles before removing the changelog warning.

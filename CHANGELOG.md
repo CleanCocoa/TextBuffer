@@ -2,9 +2,24 @@
 
 ## Unreleased
 
-- Added `CharacterEditing` to in-memory buffers and their undo wrappers. Commands use whole Swift Characters and restore selections on replay.
-- Throwing text edits now reject split-surrogate UTF-16 endpoints with `BufferAccessFailure`. Callers relying on rounding must supply scalar-aligned ranges. Public composed reads and raw TextRope signatures remain unchanged.
-- Fixed flag pairing across rope leaves after scalar edits and pastes.
+### Breaking changes since 0.12.0
+
+- **Text edits require Unicode scalar boundaries.** Inserting between surrogate halves, deleting one half or replacing a range that splits a pair now throws `BufferAccessFailure`. This includes empty ranges, selection-based insertion and the affected range of `modifying`. The built-in throwing buffers and undo wrappers reject the request before callbacks or changes to text, selection, undo or redo. Use ranges derived from the current text. In `a🎉`, delete the emoji with `NSRange(location: 1, length: 2)`. Neither one-unit half is valid. Scalar-aligned edits inside a grapheme remain available. Public composed reads and the raw nonthrowing `TextRope` API retain their separate contracts.
+- **External `NSTextViewBuffer` subclasses defining `wordRange(for:)` may fail to compile** (DEF-029, open). The class now declares a non-open method with the same signature. Rename a custom helper and update its callers if affected. Adding `override` alone will fail. Ordinary calls to `wordRange(for:)` need no changes.
+
+### Added
+
+- `CharacterEditing` provides logical movement, backspace, forward deletion, replacement and character-range queries on in-memory buffers and their supported undo wrappers. Positions are UTF-16 offsets. A command treats a skin-toned emoji, a decomposed accent or CRLF as one Swift Character. To edit a partial selection, first explicitly expand it with `expandingToCharacterBoundaries(_:)`. AppKit retains native editing and composition.
+
+### Fixed
+
+- Undo preserves the exact removed UTF-16 text, including an isolated combining mark. Character commands restore the original and resulting selections on undo and redo. Rejected edits preserve redo, and completed edits in a throwing group remain undoable.
+- Overflowing ranges fail safely. Rope edits preserve flag pairing across leaves, and replacing the final trailing surrogate through raw `TextRope` no longer traps.
+- The AppKit history bridge discards unrecordable split-surrogate edits on commit. A veto leaves history intact.
+
+### Performance
+
+- Large text views search backing storage directly for word ranges. Rope edits update cached counts incrementally where possible. Scalar validation and flag repair add typing overhead in some cases. See the [editor journal and release measurements](docs/journal/2026-12-28-editor-performance-and-resilience.textbundle/text.markdown).
 
 ## 0.12.0
 
