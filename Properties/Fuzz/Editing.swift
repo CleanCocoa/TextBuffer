@@ -1,5 +1,5 @@
-import Darwin
 import EditingRules
+import Foundation
 
 private let rule: @MainActor ([UInt8]) throws -> Void = {
     let name = getenv("RULE").map { String(cString: $0) } ?? "rope"
@@ -23,7 +23,7 @@ private let rule: @MainActor ([UInt8]) throws -> Void = {
 public func editing(_ bytes: UnsafePointer<UInt8>?, _ count: Int) -> Int32 {
     let input = Array(UnsafeBufferPointer(start: bytes, count: count))
     MainActor.assumeIsolated {
-        do { try rule(input) } catch {
+        do { try autoreleasepool { try rule(input) } } catch {
             print("rule failed: \(error)\ninput: \(input)")
             fflush(nil)
             abort()

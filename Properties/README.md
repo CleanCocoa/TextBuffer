@@ -30,7 +30,7 @@ the two removed code units.
 
 ## Fuzz with coverage
 
-The same rules drive libFuzzer, natively on macOS. Xcode's toolchain lacks libFuzzer.
+The rules for buffers and the rope also drive libFuzzer, natively on macOS. The rule for the AppKit bridge, `textViewHistory`, runs only as a property test. Xcode's toolchain lacks libFuzzer.
 `build.sh` uses the swift.org 6.2.3 toolchain and the Xcode 26.3 SDK; set `SWIFTC` and `SDKROOT` for others.
 Only TextRope and TextBuffer carry coverage counters, the models do not.
 
