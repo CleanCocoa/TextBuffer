@@ -19,7 +19,7 @@ extension TextRope {
             }
             return
         }
-        let siblings = insertIntoNode(root, at: utf16Offset, content: string)
+        let siblings = insertIntoNode(root, at: utf16Offset, content: string).siblings
         if !siblings.isEmpty {
             root = Self.buildTree(from: [root] + siblings)
         }
@@ -28,9 +28,12 @@ extension TextRope {
         }
     }
 
-    private func insertIntoNode(_ node: Node, at utf16Offset: Int, content: String) -> [Node] {
+    /// The nodes split off after `node`, and whether its first and last leaf may have changed.
+    private typealias Insertion = (siblings: [Node], first: Bool, last: Bool)
+
+    private func insertIntoNode(_ node: Node, at utf16Offset: Int, content: String) -> Insertion {
         if node.isLeaf {
-            return insertIntoLeaf(node, at: utf16Offset, content: content)
+            return (insertIntoLeaf(node, at: utf16Offset, content: content), true, true)
         }
 
         var remaining = utf16Offset
@@ -38,7 +41,7 @@ extension TextRope {
             let childUTF16 = node.children[i].summary.utf16
             if remaining < childUTF16 || i == node.children.count - 1 {
                 node.ensureUniqueChild(at: i)
-                let siblings = insertIntoNode(node.children[i], at: remaining, content: content)
+                let (siblings, first, last) = insertIntoNode(node.children[i], at: remaining, content: content)
                 if !siblings.isEmpty {
                     node.children.insert(contentsOf: siblings, at: i + 1)
                 }
@@ -51,19 +54,20 @@ extension TextRope {
                     return Self.graphemeSeam(between: left, and: right)
                         || Self.absorbableStarvedEdge(between: left, and: right)
                 }
-                if needsRepair(before: i) || needsRepair(before: i + 1 + siblings.count)
+                let next = i + 1 + siblings.count
+                var reaches = (first: first && i == 0, last: last && next == node.children.count)
+                if (first && needsRepair(before: i)) || (last && needsRepair(before: next))
                     || (!node.children[i].isLeaf && node.children[i].children.count < Node.minChildren) {
                     Self.mergeUndersizedChildren(node)
+                    reaches = (true, true)
                 }
                 Self.recalculateSummary(node)
-                if node.children.count > Node.maxChildren {
-                    return node.splitInner()
-                }
-                return []
+                let split = node.children.count > Node.maxChildren ? node.splitInner() : []
+                return (split, reaches.first, reaches.last)
             }
             remaining -= childUTF16
         }
-        return []
+        return ([], false, false)
     }
 
     private func insertIntoLeaf(_ node: Node, at utf16Offset: Int, content: String) -> [Node] {
