@@ -19,7 +19,7 @@
 
 ### Performance
 
-- Large text views search backing storage directly for word ranges. Rope edits update cached counts incrementally where possible. Scalar validation and flag repair add typing overhead in some cases. See the [editor journal and release measurements](docs/journal/2026-12-28-editor-performance-and-resilience.textbundle/text.markdown).
+- Large text views search backing storage directly for word ranges. Rope edits update cached counts incrementally where possible. Edits beside a Character with thousands of combining marks no longer take quadratic time. Scalar validation and flag repair add typing overhead in some cases. See the [editor journal and release measurements](docs/journal/2026-12-28-editor-performance-and-resilience.textbundle/text.markdown).
 
 ## 0.12.0
 

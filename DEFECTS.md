@@ -326,3 +326,7 @@ Two red cases on ff4bb54. In 1901 a + e + 900 combining acute accents + 99 a ins
 ### DEF-037: A second outer delegate commit can survive the first reset — `fixed`
 
 On e6e03b4 start empty, stage b, stage a, insert c, commit a, insert d, commit b, all at zero. The first reset forgot the still-outstanding b. Undo changed bdac into dac instead of leaving bdac alone. Count superseded forwards across intervening edits, including plural staging. AppKit does not report vetoes separately. A forward with no matching commit leaves a possible outer edit, so hosts must forward each real change exactly once. See `nestedEditsWithInterveningCommand`.
+
+### DEF-038: Splitting beside a long Character takes quadratic time — `fixed`
+
+On d80c2bf put e followed by 1500 combining acute accents after 4096 a and insert one more accent. Each insertion took 56 ms in a release build, against 2 µs in plain text. The coverage-guided fuzzer exposed it by running only 12 inputs per second. The split-point search tested every byte in its window, and each test rescanned the whole Character. No boundary lies inside a Character, so its two edges answer the search in one lookup. The same insertion now takes 0.6 ms. `BoundarySearchTests` compares both searches with an enumeration of all boundaries. It passed before and after the change and does not measure time.
