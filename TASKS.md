@@ -237,9 +237,7 @@ Critical path: 010 → 011 → 013 → 014 → 015 → 017 → 018 → 019 → 0
 
 ## Accepted 2026-12-29
 
-Restore the 0.12.0 subclass surface before release. Adopt explicit
-`UTF16Offset` and the spike's lookup optimizations for unpublished character
-commands. Keep primitive NSRange APIs unchanged. See ADR-015. Track delivery below.
+Restore the 0.12.0 subclass surface before release. Adopt explicit `UTF16Offset` and the spike's lookup optimizations for unpublished character commands. Keep primitive NSRange APIs unchanged. See ADR-015. Track delivery below.
 
 ## Follow-ups for the next lead
 

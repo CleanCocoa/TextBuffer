@@ -283,7 +283,7 @@ testChoosingCurrentSkinTonePreservesRedo failed in the first command implementat
 
 An external Swift 6 client subclassing `NSTextViewBuffer` with its own `wordRange(for:)` compiled against 0.12.0. Against af84715 the same declaration fails with “overriding non-open instance method outside of its defining module”. The word-search optimization had introduced a concrete public class method. The old protocol default allowed a subclass to define its own same-named method. Adding `override` alone could not fix this.
 
-The method now lives in `extension TextAnalysisCapable where Self: NSTextViewBuffer`. The class has no such member, so a subclass can declare one. Swift still picks the more specific extension over the general default, both for direct calls and as the protocol witness. No separate storage provider or dynamic cast is needed. Subclasses keep searching their own `content`.
+A constrained main-actor extension fixed that declaration but broke another 0.12.0 client. At 7b7e7bd a subclass inheriting the default to satisfy its own nonisolated protocol failed with ConformanceIsolation. Both clients are now in the external fixture. The original protocol default remains the only public entry point. It searches storage on the main actor only for large, exact NSTextViewBuffer instances. Subclasses keep searching their own `content`.
 
 Check the unchanged client against any checkout, for example one of 0.12.0. The script exits with 0 for compatible, 1 for rejected and 2 for inconclusive.
 
