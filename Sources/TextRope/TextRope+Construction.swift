@@ -5,6 +5,9 @@ extension TextRope {
             return
         }
 
+        // Every UTF-8 offset lookup in a bridged NSString starts over.
+        var string = string
+        string.makeContiguousUTF8()
         self.init()
         self.root = Self.buildTree(from: Self.chunkLeaves(from: string[...]))
     }

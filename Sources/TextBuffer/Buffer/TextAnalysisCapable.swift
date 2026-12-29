@@ -43,6 +43,18 @@ extension TextAnalysisCapable where Range == NSRange, Content == String {
     public func wordRange(for baseRange: NSRange) throws(BufferAccessFailure) -> NSRange {
         guard contains(range: baseRange)
         else { throw BufferAccessFailure.outOfRange(requested: baseRange, available: self.range) }
+        #if os(macOS)
+        // The text view's TextAnalysisCapable conformance is main-actor isolated.
+        // Keep the 0.12.0 default as the witness, including for client protocols.
+        // Only large, edited views benefit from avoiding a snapshot. Subclasses
+        // can project different content and must take the general path.
+        if let view = self as? NSTextViewBuffer, type(of: view) == NSTextViewBuffer.self,
+           range.length >= 65_536 {
+            return MainActor.assumeIsolated {
+                computeWordRange(for: baseRange, in: view.textView.nsMutableString, contentRange: view.range)
+            }
+        }
+        #endif
         return computeWordRange(for: baseRange, in: (self.content as NSString), contentRange: self.range)
     }
 

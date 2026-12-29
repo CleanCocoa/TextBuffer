@@ -173,18 +173,9 @@ After any call to `insert(_:at:)`, every node in the tree MUST have a correct su
 
 > Generalized by `fix-grapheme-seam-repair` (DEF-016): the repair covers **every** grapheme seam, with the `\r`/`\n` adjacency as the named special case — `\r\n` is a single Swift `Character`, so the CRLF machinery was always an instance of this rule.
 
-When an insertion leaves two adjacent leaves whose edge `Character`s join into a single grapheme cluster — the concatenation of the left leaf's last `Character` and the right leaf's first `Character` forms fewer than two `Character`s under Swift stdlib grapheme segmentation — the implementation MUST repair the seam so the cluster ends up in a single chunk. This includes, as one instance, a `\r` at the end of one leaf with a `\n` at the start of the following leaf, and equally a base character whose combining mark, ZWJ continuation, or variation selector begins the following leaf. Seam detection uses Swift `Character` segmentation only (the TextRope target is Foundation-free per ADR-013); NSString composed-sequence parity is out of scope for this requirement.
+Insertion MUST check both edges of the changed run at every level, even when both leaves meet the byte bounds. A seam must remain a Swift Character boundary under standard library segmentation (ADR-013). A trailing joiner may gain a pictograph on its left and join the next subtree. Pairing may shift along an entire run of regional indicators, including a run preceded by a Prepend scalar.
 
-The seam check MUST run **unconditionally** on the mutation-touched adjacency of every insert descent — it MUST NOT be gated on either leaf being undersized or oversized, since an adjacency-formed cluster (for example a lone combining mark spliced at leaf-local offset 0) arises with both leaves inside their byte bounds.
-
-The repair SHALL operate on the two leaves' concatenated content and redistribute it under the window-clamped split rules:
-
-- combined size at most `maxChunkUTF8` → the two leaves become **one** leaf, and the emptied leaf is removed from its parent;
-- window holds a `Character` boundary → two leaves, both within `[minChunkUTF8, maxChunkUTF8]`;
-- window holds no boundary and the combined size is at least `3 * minChunkUTF8` → **three** leaves by balanced redistribution, each within `[minChunkUTF8, maxChunkUTF8]`. The additional leaf SHALL be returned to the insertion path as an overflow sibling and spliced between the two, and any resulting inner-node overflow SHALL propagate exactly as a leaf split does;
-- otherwise, boundary starvation applies and the repair MAY legally produce a minimal-shortfall undersized leaf, or a whole-cluster oversized leaf, per the grapheme-first chunk-size bounds (ADR-012). The seam invariant is absolute; the byte bounds yield only under proven starvation.
-
-Because redistribution selects split points at `Character` boundaries only, the repaired seam cannot itself fall inside a cluster.
+The rope MUST repair broken seams and absorbable undersized edges using the same redistribution and fixed-point rules as deletion (rope-delete). Additional siblings MUST propagate up the insertion path.
 
 Summaries along both affected root-to-leaf paths MUST be recomputed after the repair.
 

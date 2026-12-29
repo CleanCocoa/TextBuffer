@@ -19,7 +19,7 @@ extension TextRope {
             }
             return
         }
-        let siblings = insertIntoNode(root, at: utf16Offset, content: string)
+        let siblings = insertIntoNode(root, at: utf16Offset, content: string).siblings
         if !siblings.isEmpty {
             root = Self.buildTree(from: [root] + siblings)
         }
@@ -28,9 +28,12 @@ extension TextRope {
         }
     }
 
-    private func insertIntoNode(_ node: Node, at utf16Offset: Int, content: String) -> [Node] {
+    /// The nodes split off after `node`, and whether its first and last leaf may have changed.
+    private typealias Insertion = (siblings: [Node], first: Bool, last: Bool)
+
+    private func insertIntoNode(_ node: Node, at utf16Offset: Int, content: String) -> Insertion {
         if node.isLeaf {
-            return insertIntoLeaf(node, at: utf16Offset, content: content)
+            return (insertIntoLeaf(node, at: utf16Offset, content: content), true, true)
         }
 
         var remaining = utf16Offset
@@ -38,39 +41,33 @@ extension TextRope {
             let childUTF16 = node.children[i].summary.utf16
             if remaining < childUTF16 || i == node.children.count - 1 {
                 node.ensureUniqueChild(at: i)
-                let siblings = insertIntoNode(node.children[i], at: remaining, content: content)
-                updateSummary(node)
+                let (siblings, first, last) = insertIntoNode(node.children[i], at: remaining, content: content)
                 if !siblings.isEmpty {
                     node.children.insert(contentsOf: siblings, at: i + 1)
-                    if node.children[i].isLeaf {
-                        // The freshly carved run spans i...(i + siblings.count); its interior
-                        // is already repaired (chunkLeaves), but a starved edge chunk must be
-                        // redistributed with a pre-existing neighbor leaf when a conforming
-                        // redistribution exists (ADR-012 per-sibling starvation, design D3/D6).
-                        // Right edge first so the left-edge splice does not shift its indices.
-                        redistributeStarvedEdge(of: node, at: i + siblings.count, withNeighborAt: i + siblings.count + 1)
-                        redistributeStarvedEdge(of: node, at: i, withNeighborAt: i - 1)
-                    }
-                    updateSummary(node)
                 }
-                if i > 0 && Self.graphemeSeam(between: node.children[i - 1], and: node.children[i]) {
-                    node.ensureUniqueChild(at: i - 1)
-                    let repair = repairGraphemeSeam(between: node.children[i - 1], and: node.children[i])
-                    if repair.removeRight {
-                        node.children.remove(at: i)
-                    } else if !repair.siblings.isEmpty {
-                        node.children.insert(contentsOf: repair.siblings, at: i + 1)
-                    }
-                    updateSummary(node)
+                // Either edge can change, including the context of a trailing
+                // joiner. Repair across parent boundaries just as deletion does.
+                func needsRepair(before index: Int) -> Bool {
+                    guard index > 0, index < node.children.count else { return false }
+                    let left = node.children[index - 1]
+                    let right = node.children[index]
+                    return Self.graphemeSeam(between: left, and: right)
+                        || Self.absorbableStarvedEdge(between: left, and: right)
                 }
-                if node.children.count > Node.maxChildren {
-                    return node.splitInner()
+                let next = i + 1 + siblings.count
+                var reaches = (first: first && i == 0, last: last && next == node.children.count)
+                if (first && needsRepair(before: i)) || (last && needsRepair(before: next))
+                    || (!node.children[i].isLeaf && node.children[i].children.count < Node.minChildren) {
+                    Self.mergeUndersizedChildren(node)
+                    reaches = (true, true)
                 }
-                return []
+                Self.recalculateSummary(node)
+                let split = node.children.count > Node.maxChildren ? node.splitInner() : []
+                return (split, reaches.first, reaches.last)
             }
             remaining -= childUTF16
         }
-        return []
+        return ([], false, false)
     }
 
     private func insertIntoLeaf(_ node: Node, at utf16Offset: Int, content: String) -> [Node] {
@@ -83,115 +80,6 @@ extension TextRope {
         node.chunk = leaves[0].chunk
         node.summary = leaves[0].summary
         return Array(leaves.dropFirst())
-    }
-
-    /// Redistributes an undersized carved edge chunk with a pre-existing neighbor leaf when
-    /// a conforming redistribution exists — the ADR-012 per-sibling starvation predicate the
-    /// tree validator asserts (design D3/D6). A starved combination (no `Character` boundary
-    /// in its legal window, or a whole-cluster neighbor) is left alone: the undersized leaf
-    /// is legal there. Precedent: the delete path's `combinedLeaf` redistribution.
-    private func redistributeStarvedEdge(of node: Node, at index: Int, withNeighborAt neighborIndex: Int) {
-        guard node.children.indices.contains(index),
-              node.children.indices.contains(neighborIndex) else { return }
-        let leaf = node.children[index]
-        let neighbor = node.children[neighborIndex]
-        guard leaf.isLeaf, neighbor.isLeaf,
-              leaf.chunk.utf8.count < Node.minChunkUTF8 else { return }
-
-        let lower = min(index, neighborIndex)
-        let combined = node.children[lower].chunk + node.children[lower + 1].chunk
-        guard !Node.isBoundaryStarved(combined[...]) else { return }
-
-        let replacements = Node.rebalancedChunks(in: combined[...]).map { Node.leaf(String($0)) }
-        node.children.replaceSubrange(lower...(lower + 1), with: replacements)
-    }
-
-    /// Repairs a grapheme seam (DEF-016): recombines the two seam leaves through
-    /// `Node.rebalancedChunks` — which splits at `Character` boundaries only, so the
-    /// repaired seam is legal by construction — and splices overflow siblings up the
-    /// right spine. CRLF (`\r\n` is one Swift `Character`) is the named special case.
-    /// Returns overflow siblings the caller must splice after the right child, and
-    /// whether the right child must be removed because the combination fits into the
-    /// left leaf alone.
-    ///
-    /// The output MAY be an ADR-012 starved shape — a minimal-shortfall undersized leaf,
-    /// or a whole-cluster oversized leaf: the seam invariant is absolute, the byte
-    /// bounds are not.
-    private func repairGraphemeSeam(between left: Node, and right: Node) -> (siblings: [Node], removeRight: Bool) {
-        let leftSpine = rightmostSpine(of: left)
-        let rightSpine = leftmostSpine(of: right)
-        let leftLeaf = leftSpine[leftSpine.count - 1]
-        let rightLeaf = rightSpine[rightSpine.count - 1]
-
-        let combined = leftLeaf.chunk + rightLeaf.chunk
-        let chunks = Node.rebalancedChunks(in: combined[...])
-        leftLeaf.chunk = String(chunks[0])
-
-        var siblings: [Node] = []
-        var removeRight = false
-        if chunks.count == 1 {
-            rightLeaf.chunk = ""
-            removeRight = pruneEmptiedRightLeaf(alongSpine: rightSpine)
-        } else {
-            rightLeaf.chunk = String(chunks[1])
-            if chunks.count > 2 {
-                let overflow = chunks[2...].map { Node.leaf(String($0)) }
-                siblings = spliceOverflow(overflow, afterLeafOn: rightSpine)
-            }
-        }
-
-        for node in leftSpine.reversed() {
-            updateSummary(node)
-        }
-        for node in rightSpine.reversed() {
-            updateSummary(node)
-        }
-        return (siblings, removeRight)
-    }
-
-    /// Removes the emptied right leaf. When the right child of the seam is the leaf itself,
-    /// the caller removes it; otherwise it is pruned from its parent on the spine.
-    private func pruneEmptiedRightLeaf(alongSpine spine: [Node]) -> Bool {
-        guard spine.count > 1 else { return true }
-        spine[spine.count - 2].children.remove(at: 0)
-        return false
-    }
-
-    /// Splices overflow leaves right after the seam leaf (child 0 of each spine level),
-    /// cascading `splitInner` up the spine. Returns whatever spills past the spine's top
-    /// for the caller to splice at the child level.
-    private func spliceOverflow(_ overflow: [Node], afterLeafOn spine: [Node]) -> [Node] {
-        var carried = overflow
-        var level = spine.count - 2
-        while level >= 0 && !carried.isEmpty {
-            let parent = spine[level]
-            parent.children.insert(contentsOf: carried, at: 1)
-            carried = parent.children.count > Node.maxChildren ? parent.splitInner() : []
-            level -= 1
-        }
-        return carried
-    }
-
-    private func rightmostSpine(of node: Node) -> [Node] {
-        var spine = [node]
-        var current = node
-        while !current.isLeaf {
-            current.ensureUniqueChild(at: current.children.count - 1)
-            current = current.children[current.children.count - 1]
-            spine.append(current)
-        }
-        return spine
-    }
-
-    private func leftmostSpine(of node: Node) -> [Node] {
-        var spine = [node]
-        var current = node
-        while !current.isLeaf {
-            current.ensureUniqueChild(at: 0)
-            current = current.children[0]
-            spine.append(current)
-        }
-        return spine
     }
 
     private func spliceIntoLeaf(_ node: Node, at utf16Offset: Int, content: String) {
@@ -207,17 +95,5 @@ extension TextRope {
         // Bytes, UTF-16 units and LF bytes are additive even when the
         // insertion joins adjacent graphemes. Splits rebuild their own summaries.
         node.summary.add(Summary.of(content))
-    }
-
-    private func updateSummary(_ node: Node) {
-        var summary = Summary.zero
-        if node.isLeaf {
-            summary = Summary.of(node.chunk)
-        } else {
-            for child in node.children {
-                summary.add(child.summary)
-            }
-        }
-        node.summary = summary
     }
 }

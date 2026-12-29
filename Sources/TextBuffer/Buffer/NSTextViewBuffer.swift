@@ -51,20 +51,6 @@ open class NSTextViewBuffer: @MainActor Buffer, @MainActor TextAnalysisCapable {
         return try body()
     }
 
-    public func wordRange(for searchRange: NSRange) throws(BufferAccessFailure) -> NSRange {
-        let available = range
-        guard available.contains(searchRange) else {
-            throw BufferAccessFailure.outOfRange(requested: searchRange, available: available)
-        }
-        // The text storage proxy can search in place. Preserve custom content
-        // projections in subclasses that previously used the protocol default.
-        // Proxy enumeration costs more than a small snapshot (see the 2026-12-28 entry in docs/journal).
-        let source: NSString = available.length >= 65_536 && type(of: self) == NSTextViewBuffer.self
-            ? textView.nsMutableString
-            : content as NSString
-        return computeWordRange(for: searchRange, in: source, contentRange: available)
-    }
-
     @inlinable
     open func lineRange(for searchRange: NSRange) throws(BufferAccessFailure) -> NSRange {
         guard contains(range: searchRange) else {
@@ -140,11 +126,10 @@ open class NSTextViewBuffer: @MainActor Buffer, @MainActor TextAnalysisCapable {
     /// Wraps `block` in `shouldChangeText(in:replacementString:)`/`didChangeText()` with a `nil`
     /// replacement string — the AppKit contract for an attribute-only change.
     ///
-    /// - Warning: Character mutations inside `block` are invisible to an attached
-    ///   ``NSTextViewOperationLogBridge``: a `nil`-replacement forward stages nothing, so the
-    ///   bridge records no operation for them and its mirrored log goes silently stale. With a
-    ///   live bridge, mutate characters through ``insert(_:at:)``, ``delete(in:)``, or
-    ///   ``replace(range:with:)`` instead, and reserve this method for attribute-only changes.
+    /// - Warning: Character mutations inside `block` make an attached
+    ///   ``NSTextViewOperationLogBridge`` discard its history. Reserve this method for
+    ///   attribute-only changes. To keep the history, announce the edit with the view's
+    ///   `shouldChangeText(in:replacementString:)` and finish it with `didChangeText()`.
     @inlinable
     open func modifying<T>(affectedRange: NSRange, _ block: () -> T) throws(BufferAccessFailure) -> T {
         try textView.nsMutableString.validateEdit(affectedRange)

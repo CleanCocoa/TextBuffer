@@ -60,7 +60,7 @@ Use `CharacterEditing` for logical movement, backspace, forward deletion and rep
 
 ```swift
 var editor = SendableRopeBuffer("👍🏽!")
-try editor.replaceCharacter(at: 0, with: "👍🏻")
+try editor.replaceCharacter(at: .start, with: "👍🏻")
 assert(editor.insertionLocation == 4)
 try editor.deleteBackward()
 assert(editor.content == "!")
@@ -69,6 +69,8 @@ assert(editor.content == "👍🏻!")
 ```
 
 `moveBackward()` and `moveForward()` collapse a selection toward the indicated edge. `characterRange(before:)` and `characterRange(after:)` return the adjacent UTF-16 ranges, or nil at the corresponding document edge. `characterRange(at:)` finds the character containing a code unit.
+
+Character queries and `replaceCharacter` take a `UTF16Offset`, so the unit is visible at the call site. Write `.start`, `.utf16(4)` or `range.utf16Start`, or convert an index with `UTF16Offset(index, in: source)`. The index must belong to that unmodified source, and the source must have the same UTF-16 contents as the buffer. For a Substring the offset is relative to the slice. Recompute offsets after edits.
 
 An edit with a partial character selected throws. To include the entire character deliberately, assign `editor.selectedRange = try editor.expandingToCharacterBoundaries(editor.selectedRange)` before calling `replaceSelection(with:)`. Primitive edits can address individual scalars. Both levels reject endpoints between surrogate halves.
 

@@ -5,21 +5,22 @@
 ### Breaking changes since 0.12.0
 
 - **Text edits require Unicode scalar boundaries.** Inserting between surrogate halves, deleting one half or replacing a range that splits a pair now throws `BufferAccessFailure`. This includes empty ranges, selection-based insertion and the affected range of `modifying`. The built-in throwing buffers and undo wrappers reject the request before callbacks or changes to text, selection, undo or redo. Use ranges derived from the current text. In `a🎉`, delete the emoji with `NSRange(location: 1, length: 2)`. Neither one-unit half is valid. Scalar-aligned edits inside a grapheme remain available. Public composed reads and the raw nonthrowing `TextRope` API retain their separate contracts.
-- **External `NSTextViewBuffer` subclasses defining `wordRange(for:)` may fail to compile** (DEF-029, open). The class now declares a non-open method with the same signature. Rename a custom helper and update its callers if affected. Adding `override` alone will fail. Ordinary calls to `wordRange(for:)` need no changes.
+- **`NSTextViewOperationLogBridge` discards its history when characters change without a forwarded edit.** This includes setting `string` on the view, the mutating methods of `NSTextViewBuffer`, edits inside `modifying(affectedRange:_:)`, a text storage exchanged for one with other text, and a second view on the same storage. Set the text before creating a bridge with a restored log. Before, the history silently stopped matching the text. To keep it, announce each edit with the view's `shouldChangeText(in:replacementString:)` and finish it with `didChangeText()`. The bridge now holds a copy of the text to compare against.
 
 ### Added
 
-- `CharacterEditing` provides logical movement, backspace, forward deletion, replacement and character-range queries on in-memory buffers and their supported undo wrappers. Positions are UTF-16 offsets. A command treats a skin-toned emoji, a decomposed accent or CRLF as one Swift Character. To edit a partial selection, first explicitly expand it with `expandingToCharacterBoundaries(_:)`. AppKit retains native editing and composition.
+- `CharacterEditing` provides logical movement, backspace, forward deletion, replacement and character-range queries on in-memory buffers and their supported undo wrappers. A command treats a skin-toned emoji, a decomposed accent or CRLF as one Swift Character. To edit a partial selection, first explicitly expand it with `expandingToCharacterBoundaries(_:)`. AppKit retains native editing and composition.
+- `UTF16Offset` names the unit of positions passed to character queries and `replaceCharacter`. Write `.start`, `.utf16(4)`, `range.utf16Start` or `UTF16Offset(index, in: source)`. Bare integers do not compile. A source index must belong to that unmodified String or Substring, whose UTF-16 contents must match the buffer. Recompute offsets after edits. Primitive APIs keep `NSRange`.
 
 ### Fixed
 
 - Undo preserves the exact removed UTF-16 text, including an isolated combining mark. Character commands restore the original and resulting selections on undo and redo. Rejected edits preserve redo, and completed edits in a throwing group remain undoable.
-- Overflowing ranges fail safely. Rope edits preserve flag pairing across leaves, and replacing the final trailing surrogate through raw `TextRope` no longer traps.
-- The AppKit history bridge discards unrecordable split-surrogate edits on commit. A veto leaves history intact.
+- Overflowing ranges fail safely. Rope edits preserve flag pairing across leaves, including after Prepend. Splices repair ZWJ joins and large combining clusters across subtrees. Replacing the final trailing surrogate through raw `TextRope` no longer traps.
+- The AppKit history bridge records an edit only when it explains how the view's text changed. Refused edits no longer cost or corrupt history, however delegate callbacks nest. Undo and redo do nothing while text is being composed or the view is read-only, and a refused replay no longer traps. A composition over a selection is one undo step. Edits made inside the callbacks of another edit are undone separately instead of discarding the history. Replacing text with itself is no longer an undo step.
 
 ### Performance
 
-- Large text views search backing storage directly for word ranges. Rope edits update cached counts incrementally where possible. Scalar validation and flag repair add typing overhead in some cases. See the [editor journal and release measurements](docs/journal/2026-12-28-editor-performance-and-resilience.textbundle/text.markdown).
+- Large text views search backing storage directly for word ranges. Rope edits update cached counts incrementally where possible. Edits beside a Character with thousands of combining marks no longer take quadratic time, and neither does building a rope or snapshot from the text of a large text view. Scalar validation and flag repair add typing overhead in some cases. See the [editor journal and release measurements](docs/journal/2026-12-28-editor-performance-and-resilience.textbundle/text.markdown).
 
 ## 0.12.0
 

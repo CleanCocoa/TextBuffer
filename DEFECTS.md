@@ -279,20 +279,80 @@ testChoosingCurrentSkinTonePreservesRedo failed in the first command implementat
 
 ## Release compatibility review (2026-12-29)
 
-### DEF-029: External text view subclasses can lose source compatibility — `open`
+### DEF-029: External text view subclasses can lose source compatibility — `fixed`
 
-An external Swift 6 client compiled against 0.12.0. Against af84715 the same declaration fails with “overriding non-open instance method outside of its defining module”. In a separate checkout of each revision, run this macOS regression check from the package root.
+An external Swift 6 client subclassing `NSTextViewBuffer` with its own `wordRange(for:)` compiled against 0.12.0. Against af84715 the same declaration fails with “overriding non-open instance method outside of its defining module”. The word-search optimization had introduced a concrete public class method. The old protocol default allowed a subclass to define its own same-named method. Adding `override` alone could not fix this.
+
+A constrained main-actor extension fixed that declaration but broke another 0.12.0 client. At 7b7e7bd a subclass inheriting the default to satisfy its own nonisolated protocol failed with ConformanceIsolation. Both clients are now in the external fixture. The original protocol default remains the only public entry point. It searches storage on the main actor only for large, exact NSTextViewBuffer instances. Subclasses keep searching their own `content`.
+
+Check the unchanged client against any checkout, for example one of 0.12.0. The script exits with 0 for compatible, 1 for rejected and 2 for inconclusive.
 
 ```sh
-swift build -j 4
-bin=$(swift build --show-bin-path)
-swiftc -swift-version 6 -typecheck -I "$bin" -I "$bin/Modules" - <<'SWIFT'
-import AppKit
-import TextBuffer
-final class Client: NSTextViewBuffer {
-    func wordRange(for r: NSRange) throws(BufferAccessFailure) -> NSRange { r }
-}
-SWIFT
+sh Tests/CompileFixtures/check.sh [package-root]
 ```
 
-The word-search optimization introduced a concrete public method at `NSTextViewBuffer.swift:54`. The old protocol default allowed a subclass to define its own same-named method. Adding `override` alone cannot fix this. Restore the default as the public entry point and investigate a separate internal storage provider that respects main-actor isolation. Retain the projected-content subclass test and repeat the journal's large-view word benchmark. Verify the unchanged external client compiles before removing the changelog warning.
+Regression tests are `testWordRange_SubclassDeclaresItsOwn` and `testWordRange_ViewAndCustomContent`, which covers direct and generic calls. They check results and cannot detect a lost speedup. The journal's release benchmark covers that and is still to be repeated for this fix.
+
+### DEF-030: Nested delegate edits leave the inner history on different text — `fixed`
+
+Reproduced on 0164c36 by `nestedDelegateEdits` on the main actor. Start empty. Stage b at zero, stage and commit a at zero, then commit b at zero. UTF-16 is [98, 97]. The second stage overwrote the first. Its commit consumed the only pending change, so the outer commit went unnoticed. Undo replayed the inverse of a against b, leaving [97]. A second commit for overlapping stages must invalidate history. A veto has no second commit and must keep history usable.
+
+The bridge remembers overlapping forwards until the next commit. An additional commit without another forward invalidates the log. A marked-text callback transfers responsibility to the composition baseline. The first attempted fix kept the discard armed and lost history on 16 of 32 cancellation cases. Both callback variants now pass, with undo and redo verified.
+
+### DEF-031: Prepend hides a lone indicator before a paste — `fixed`
+
+At f5fc85f start with 2042 ASCII a, U+0600, 🇩 and 2048 ASCII b. Insert 513 🇪 at UTF-16 offset 2045. The seam at byte 4096 splits a flag. Counts 1 through 512 passed. The DEF-027 prefix check assumed every indicator inside a Character was the second of a pair. A Prepend scalar also joins the first one. Inspect the preceding scalar inside that Character to distinguish them. See `testPrependBeforeIndicatorPaste`.
+
+### DEF-032: Insertion repairs only the preceding grapheme seam — `fixed`
+
+On 15bbb8e insert 👩 at UTF-16 position 2045 in 2045 a + U+200D + 💻 + 2044 b. The seam at byte 2052 splits 👩‍💻. Inserting a pictograph changes the context of the trailing joiner. Inspect both neighbors of the changed run. See `testInsertingPictographBeforeTrailingJoiner`.
+
+### DEF-033: Insertion leaves mergeable chunks outside the split — `fixed`
+
+On 15bbb8e insert e followed by 600 U+0301 at 11240 in 18432 a. The 1000-byte chunk could borrow from its neighbor across a parent boundary. Insert 513 U+0301 at 2048 in 4096 a and a 1022-byte chunk left after seam repair could merge with its right neighbor. Insertion previously consulted only same-parent neighbors before repairing a seam. Use the same recursive redistribution as deletion. See both `testStarvedEdge` cases.
+
+### DEF-034: A deletion can increase node fan-out — `fixed`
+
+On 2994071, delete 16379..<16380 in 16376 a + 👩 + U+200D + hyphen + 💻 + 16380 b. The new grapheme forces a three-way split of two leaves. The merged parents hold 17 children and halving emits a node of nine (limit eight). The same error occurs inside one full root or child. Use the existing multi-way split for combined parents and propagate overflow after deletion up to the root. See both `testJoinedEmojiExpandsFull` cases.
+
+### DEF-035: Rebalancing assumes a cluster fits the split window — `fixed`
+
+On 2541653 insert U+0301 at offset 2048 of 4096 ASCII a, repeated 1000 or 1025 times. The three-way split at 1000 marks yielded a mergeable 682-byte leaf and a 2049-byte leaf holding multiple Characters. At 1025 marks, the joined leaves exceed 4096 bytes and forming the two-way search range traps. Search only feasible windows, check all three chunk sizes and carve whole clusters when a balanced split is impossible. See `testCombiningPasteAtSeam`.
+
+### DEF-036: Merge decisions go stale when either neighbor changes — `fixed`
+
+Two red cases on ff4bb54. In 1901 a + e + 900 combining acute accents + 99 a insert 74 combining acutes at 1901. The middle chunk has 149 bytes and could borrow from its left neighbor. In 800 a + e + 600 combining acutes + 300 a, append 1347 a and delete 2647..<3048. The 800-byte chunk can now merge with its 1224-byte neighbor. The one-way scan finalized both edges too early. Recheck all new adjacencies, including across inner nodes. See `testCombiningPasteLeavesMergeableMiddleChunk` and `testPreviouslyStarvedLeafCanMergeAfterRightNeighborShrinks`.
+
+### DEF-037: A second outer delegate commit can survive the first reset — `fixed`
+
+On e6e03b4 start empty, stage b, stage a, insert c, commit a, insert d, commit b, all at zero. The first reset forgot the still-outstanding b. Undo changed bdac into dac instead of leaving bdac alone. Count superseded forwards across intervening edits, including plural staging. AppKit does not report vetoes separately. A forward with no matching commit leaves a possible outer edit, so hosts must forward each real change exactly once. See `nestedEditsWithInterveningCommand`.
+
+### DEF-038: Splitting beside a long Character takes quadratic time — `fixed`
+
+On d80c2bf put e followed by 1500 combining acute accents after 4096 a and insert one more accent. Each insertion took 56 ms in a release build, against 2 µs in plain text. The coverage-guided fuzzer exposed it by running only 12 inputs per second. The split-point search tested every byte in its window, and each test rescanned the whole Character. No boundary lies inside a Character, so its two edges answer the search in one lookup. The same insertion now takes 0.6 ms. `BoundarySearchTests` compares both searches with an enumeration of all boundaries. It passed before and after the change and does not measure time.
+
+### DEF-039: Deleting inside an oversized Character leaves an oversized leaf — `fixed`
+
+Found by review on d80c2bf, already present at d62bd11. Join 601 👩 with U+200D (4204 bytes, one Character) and delete the 300th joiner. The leaf keeps 4201 bytes but now holds two Characters, although a leaf may exceed 2048 bytes only as a single one. Text, counts and seams stayed right. Deletion reported only undersized leaves. It now divides an oversized leaf again, also when the root is that leaf. See `testDeletingInsideOversizedCharacterSplitsItsLeaf`. The generated rope edits missed it because no fragment held a Character that long with a joiner in the middle. With such a fragment, the fuzzer finds the fault on the old deletion within a minute.
+
+### DEF-040: The history bridge guesses edits from the order of callbacks — `fixed`
+
+Found by review on d80c2bf. All but the last case also occur on d62bd11. The delegate forwards every callback once. Expected texts are in `BridgeCallbackOrderTests`.
+
+- Insert a at 0, then bb at 0. Refuse an attribute change inside that callback. Undo gives ba, not a.
+- In ab replace all with zc. Inside that callback refuse z for the first unit. Undo gives ac, a text that never existed.
+- Call undo inside a `shouldChange` callback, or while text is marked. The recorded offsets no longer fit.
+- Edit elsewhere during a composition, or begin one inside another edit's callback. Undo removes text the user typed before.
+- Refuse an edit, then change attributes and insert inside that callback. The history is gone. DEF-037 introduced this.
+
+DEF-030 and DEF-037 each added rules for one callback order. They shared a premise: the order tells which edit happened. It does not, because AppKit reports no refusal. The bridge now keeps a copy of the text. Where the text storage reports a change, it compares the view with that copy. A forward is recorded when it turns the copy into the view's text, and the history is discarded when none does (ADR-016). This replaces the count of superseded forwards.
+
+The `textViewHistory` property generates nested, refused, composed and undone edits on a real view. It also requires that every edit is recorded and that undo and redo produce the predicted text and selection. It fails on the previous bridge and when recording or replay is disabled. The new bridge passed 60,000 scripts of up to 60 bytes (`count` in `Properties/Tests/EditingTests/TextView.swift`, committed with 2,000). AppKit raises its own exceptions when marked text changes inside a composing callback, so the rule does not nest there. The tests of DEF-030 and DEF-037 now expect both edits to be undone instead of a discarded history. Live input methods remain T2.
+
+### DEF-041: Undo traps when the view refuses the replay — `fixed`
+
+On d80c2bf insert a, set `isEditable` to false and call `undo()` on the bridge, or refuse the replayed edit in the delegate. `OperationLog.undo` turned the refusal into a precondition failure. The bridge now replays with errors. It keeps the history when nothing changed and discards it when a later edit of the group was refused. The menu item is disabled for a read-only view. See `a read-only view refuses undo and keeps the history` and the three tests after it.
+
+### DEF-042: Building a rope from an NSString takes quadratic time — `fixed`
+
+On d62bd11 pass `NSTextStorage(string: text).string` to `TextRope(_:)`. In a debug build 1, 2 and 4 MB took 0.7, 3.2 and 9.7 s, against 0.01 to 0.06 s for the same native string. The string of a text view is bridged, so buffers and snapshots made from large views were affected. Each lookup of a UTF-8 offset in such a string starts over. The initializer now copies the string to contiguous UTF-8 first, and 4 MB take 0.2 s. No test measures time.

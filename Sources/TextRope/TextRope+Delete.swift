@@ -21,6 +21,13 @@ extension TextRope {
 
         _ = Self.deleteFromNode(root, utf16Start: start, utf16End: end)
 
+        if root.isLeaf, root.summary.utf8 > Node.maxChunkUTF8 {
+            root = Self.buildTree(from: Self.chunkLeaves(from: root.chunk[...]))
+        }
+        if root.children.count > Node.maxChildren {
+            let siblings = root.splitInner()
+            root = Self.buildTree(from: [root] + siblings)
+        }
         while !root.isLeaf && root.children.count == 1 {
             root = root.children[0]
         }
@@ -64,6 +71,7 @@ extension TextRope {
     private static func deleteFromInner(_ node: Node, utf16Start: Int, utf16End: Int) -> Bool {
         var utf16Pos = 0
         var indicesToRemove: [Int] = []
+        var oversizedLeaves: [Int] = []
         var childBecameUndersized = false
 
         for i in 0..<node.children.count {
@@ -90,13 +98,33 @@ extension TextRope {
                 if deleteFromNode(node.children[i], utf16Start: localStart, utf16End: localEnd) {
                     childBecameUndersized = true
                 }
+                if node.children[i].isLeaf, node.children[i].summary.utf8 > Node.maxChunkUTF8 {
+                    oversizedLeaves.append(i)
+                }
             }
 
             utf16Pos = childEnd
         }
 
+        // A leaf may exceed the maximum only as a single Character. Removing its joiner or base
+        // can leave several.
+        for i in oversizedLeaves.reversed() {
+            let leaves = chunkLeaves(from: node.children[i].chunk[...])
+            guard leaves.count > 1 else { continue }
+            node.children.replaceSubrange(i...i, with: leaves)
+            indicesToRemove = indicesToRemove.map { $0 > i ? $0 + leaves.count - 1 : $0 }
+            childBecameUndersized = true
+        }
         for i in indicesToRemove.reversed() {
             node.children.remove(at: i)
+        }
+
+        // Joining across a deletion can replace two leaves with three.
+        // Only children on the edited path can have grown, and those are
+        // already unique. Split from the right to preserve earlier indices.
+        for i in node.children.indices.reversed() where node.children[i].children.count > Node.maxChildren {
+            let siblings = node.children[i].splitInner()
+            node.children.insert(contentsOf: siblings, at: i + 1)
         }
 
         // The seam scan is an unconditional or-term (DEF-016): a deletion can expose a

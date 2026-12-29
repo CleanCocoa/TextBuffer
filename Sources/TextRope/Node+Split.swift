@@ -90,37 +90,28 @@ extension TextRope.Node {
 
         let low = max(minChunkUTF8, count - maxChunkUTF8)
         let high = min(maxChunkUTF8, count - minChunkUTF8)
-        if let mid = boundary(in: slice, nearest: (count + 1) / 2, within: low...high) {
+        if low <= high, let mid = boundary(in: slice, nearest: (count + 1) / 2, within: low...high) {
             return [slice[slice.startIndex..<mid], slice[mid...]]
         }
 
-        if count >= 3 * minChunkUTF8,
-           let first = boundary(in: slice, nearest: count / 3, within: 1...(count - 2)) {
-            let firstOffset = slice.utf8.distance(from: slice.utf8.startIndex, to: first)
-            if let second = boundary(in: slice, nearest: 2 * count / 3, within: (firstOffset + 1)...(count - 1)) {
+        if count >= 3 * minChunkUTF8, count <= 3 * maxChunkUTF8,
+           let first = boundary(in: slice, nearest: count / 3, within: minChunkUTF8...min(maxChunkUTF8, count - 2 * minChunkUTF8)) {
+            let offset = slice.utf8.distance(from: slice.utf8.startIndex, to: first)
+            let low = max(offset + minChunkUTF8, count - maxChunkUTF8)
+            let high = min(offset + maxChunkUTF8, count - minChunkUTF8)
+            if low <= high, let second = boundary(in: slice, nearest: 2 * count / 3, within: low...high) {
                 return [slice[slice.startIndex..<first], slice[first..<second], slice[second...]]
             }
         }
 
-        if let mid = minimalShortfallSplitPoint(in: slice) {
-            return [slice[slice.startIndex..<mid], slice[mid...]]
-        }
-
-        // A single cluster spans the whole hard window: emit it whole (ADR-012), with any
-        // prefix and suffix as starvation-justified chunks.
-        let windowStart = count - maxChunkUTF8
-        var clusterStart = slice.startIndex
-        if windowStart >= 2, let beforeCluster = boundary(in: slice, nearest: windowStart - 1, within: 1...(windowStart - 1)) {
-            clusterStart = beforeCluster
-        }
-        let clusterEnd = slice.index(after: clusterStart)
+        // A wide cluster can rule out both balanced splits. Reuse construction's
+        // whole-cluster rule, including its minimum-shortfall residual split.
+        var remaining = slice
         var chunks: [Substring] = []
-        if clusterStart > slice.startIndex {
-            chunks.append(slice[slice.startIndex..<clusterStart])
-        }
-        chunks.append(slice[clusterStart..<clusterEnd])
-        if clusterEnd < slice.endIndex {
-            chunks.append(slice[clusterEnd...])
+        while !remaining.isEmpty {
+            let end = leadingChunkEnd(in: remaining)
+            chunks.append(remaining[..<end])
+            remaining = remaining[end...]
         }
         return chunks
     }
@@ -141,31 +132,31 @@ extension TextRope.Node {
         return boundary(in: combined, nearest: (count + 1) / 2, within: low...high) == nil
     }
 
-    /// Bidirectional `Character`-boundary search over the closed UTF-8 offset range `window`,
-    /// nearest to `target`, ties resolving to the lower offset. Never yields a bare Unicode
-    /// scalar boundary.
+    /// The `Character` boundary in the closed UTF-8 offset range `window` that is nearest to
+    /// `target`, ties resolving to the lower offset. Never yields a bare Unicode scalar boundary.
     static func boundary(in slice: Substring, nearest target: Int, within window: ClosedRange<Int>) -> String.Index? {
-        let utf8 = slice.utf8
-        var backward = min(max(target, window.lowerBound), window.upperBound)
-        var forward = backward + 1
-        while backward >= window.lowerBound || forward <= window.upperBound {
-            let backwardDistance = backward >= window.lowerBound ? abs(target - backward) : Int.max
-            let forwardDistance = forward <= window.upperBound ? abs(forward - target) : Int.max
-            if backwardDistance <= forwardDistance {
-                let candidate = utf8.index(utf8.startIndex, offsetBy: backward)
-                if String.Index(candidate, within: slice) != nil {
-                    return candidate
-                }
-                backward -= 1
-            } else {
-                let candidate = utf8.index(utf8.startIndex, offsetBy: forward)
-                if String.Index(candidate, within: slice) != nil {
-                    return candidate
-                }
-                forward += 1
-            }
+        let start = min(max(target, window.lowerBound), window.upperBound)
+        let (below, above) = boundaries(in: slice, around: start)
+        switch (below.offset >= window.lowerBound, above.offset <= window.upperBound) {
+        case (true, true): return target - below.offset <= above.offset - target ? below.index : above.index
+        case (true, false): return below.index
+        case (false, true): return above.index
+        case (false, false): return nil
         }
-        return nil
+    }
+
+    private typealias Boundary = (index: String.Index, offset: Int)
+
+    /// The edges of the `Character` around a UTF-8 offset, or the offset twice when it is a
+    /// boundary. No boundary lies between the edges, so one lookup replaces testing each byte,
+    /// which rescans the cluster every time.
+    private static func boundaries(in slice: Substring, around offset: Int) -> (below: Boundary, above: Boundary) {
+        let utf8 = slice.utf8
+        let index = utf8.index(utf8.startIndex, offsetBy: offset)
+        if String.Index(index, within: slice) != nil { return ((index, offset), (index, offset)) }
+        let above = slice.index(after: index)
+        let below = slice.index(before: above)
+        return ((below, offset - utf8.distance(from: below, to: index)), (above, offset + utf8.distance(from: index, to: above)))
     }
 
     /// ADR-012 minimal-deviation split for a starved balanced window: among the `Character`
@@ -178,28 +169,15 @@ extension TextRope.Node {
         let low = max(1, count - maxChunkUTF8)
         let high = min(maxChunkUTF8, count - 1)
         guard low <= high else { return nil }
-        let utf8 = slice.utf8
-
-        var below = min(minChunkUTF8 - 1, high)
-        var above = max(count - minChunkUTF8 + 1, low)
-        while below >= low || above <= high {
-            let belowShortfall = below >= low ? shortfall(of: below, count: count) : Int.max
-            let aboveShortfall = above <= high ? shortfall(of: above, count: count) : Int.max
-            if belowShortfall <= aboveShortfall {
-                let candidate = utf8.index(utf8.startIndex, offsetBy: below)
-                if String.Index(candidate, within: slice) != nil {
-                    return candidate
-                }
-                below -= 1
-            } else {
-                let candidate = utf8.index(utf8.startIndex, offsetBy: above)
-                if String.Index(candidate, within: slice) != nil {
-                    return candidate
-                }
-                above += 1
-            }
+        let below = boundaries(in: slice, around: min(minChunkUTF8 - 1, high)).below
+        let above = boundaries(in: slice, around: max(count - minChunkUTF8 + 1, low)).above
+        switch (below.offset >= low, above.offset <= high) {
+        case (true, true):
+            return shortfall(of: below.offset, count: count) <= shortfall(of: above.offset, count: count) ? below.index : above.index
+        case (true, false): return below.index
+        case (false, true): return above.index
+        case (false, false): return nil
         }
-        return nil
     }
 
     private static func shortfall(of splitOffset: Int, count: Int) -> Int {
