@@ -29,7 +29,7 @@ extension TextRope {
     /// against the facing edge leaf of the adjacent subtree, exactly as the test-side
     /// `chunkSizeViolations` validator does. `Node.isBoundaryStarved` is the shared
     /// predicate (producer/validator agreement, as at `graphemeSeam` and
-    /// `redistributeStarvedEdge`); the spine walks mirror `graphemeSeam(between:)`.
+    /// `absorbableStarvedEdge`); the spine walks mirror `graphemeSeam(between:)`.
     static func absorbableStarvedEdge(between left: Node, and right: Node) -> Bool {
         var last = left
         while !last.isLeaf { last = last.children[last.children.count - 1] }
@@ -100,7 +100,7 @@ extension TextRope {
         // adjacent leaf, so make a single redistribution attempt with `merged.last`
         // before emitting. `Node.isBoundaryStarved` is the shared predicate — the
         // producer-side twin of the validator's `isStarvationJustified`, the same
-        // pairing `redistributeStarvedEdge` and `graphemeSeam` maintain. Exactly one
+        // pairing `absorbableStarvedEdge` and `graphemeSeam` maintain. Exactly one
         // attempt per emission, no rescan of `merged`, no loop: a successful attempt
         // emits only conforming chunks (`!isBoundaryStarved` guarantees the balanced
         // split exists), so it cannot cascade; a failed attempt *is* the starvation

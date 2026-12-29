@@ -302,3 +302,11 @@ The bridge remembers overlapping forwards until the next commit. An additional c
 ### DEF-031: Prepend hides a lone indicator before a paste — `fixed`
 
 At f5fc85f start with 2042 ASCII a, U+0600, 🇩 and 2048 ASCII b. Insert 513 🇪 at UTF-16 offset 2045. The seam at byte 4096 splits a flag. Counts 1 through 512 passed. The DEF-027 prefix check assumed every indicator inside a Character was the second of a pair. A Prepend scalar also joins the first one. Inspect the preceding scalar inside that Character to distinguish them. See `testPrependBeforeIndicatorPaste`.
+
+### DEF-032: Insertion repairs only the preceding grapheme seam — `fixed`
+
+On 15bbb8e insert 👩 at UTF-16 position 2045 in 2045 a + U+200D + 💻 + 2044 b. The seam at byte 2052 splits 👩‍💻. Inserting a pictograph changes the context of the trailing joiner. Inspect both neighbors of the changed run. See `testInsertingPictographBeforeTrailingJoiner`.
+
+### DEF-033: Insertion leaves mergeable chunks outside the split — `fixed`
+
+On 15bbb8e insert e followed by 600 U+0301 at 11240 in 18432 a. The 1000-byte chunk could borrow from its neighbor across a parent boundary. Insert 513 U+0301 at 2048 in 4096 a and a 1022-byte chunk left after seam repair could merge with its right neighbor. Insertion previously consulted only same-parent neighbors before repairing a seam. Use the same recursive redistribution as deletion. See both `testStarvedEdge` cases.
