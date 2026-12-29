@@ -30,25 +30,33 @@ public func groupsAndTransfer(_ input: [UInt8]) throws {
         try matches(final, undo: true)
     }
 
+    let interrupted = input.first?.isMultiple(of: 2) == true
+    func checkInterruption(_ work: () throws -> Void) throws {
+        do {
+            try work()
+            if interrupted { throw RuleFailure("group swallowed the error") }
+        } catch Interrupted.afterEdits where interrupted {}
+    }
+
     func append(_ editor: inout some CharacterEditing) throws {
         for text in pieces { try editor.replaceSelection(with: text) }
-        if input.first?.isMultiple(of: 2) == true { throw Interrupted.afterEdits }
+        if interrupted { throw Interrupted.afterEdits }
     }
 
     var value = SendableRopeBuffer(initial)
     value.insertionLocation = 1
-    do {
+    try checkInterruption {
         try value.undoGrouping { outer in
             try outer.replaceSelection(with: "!")
             try outer.undoGrouping { try append(&$0) }
         }
-    } catch Interrupted.afterEdits {}
+    }
     try verify(value)
 
     func check<B: CharacterEditingStorage>(_ base: B) throws {
         let log = TransferableUndoable(base)
         log.insertionLocation = 1
-        do {
+        try checkInterruption {
             try log.undoGrouping {
                 try log.replaceSelection(with: "!")
                 try log.undoGrouping {
@@ -56,7 +64,7 @@ public func groupsAndTransfer(_ input: [UInt8]) throws {
                     try append(&editor)
                 }
             }
-        } catch Interrupted.afterEdits {}
+        }
         try verify(log)
         try verify(log.sendableSnapshot())
         log.undo()
@@ -71,7 +79,7 @@ public func groupsAndTransfer(_ input: [UInt8]) throws {
     func checkFoundation<B: CharacterEditingStorage>(_ base: B) throws {
         let owner = Undoable(base)
         owner.insertionLocation = 1
-        do {
+        try checkInterruption {
             try owner.undoGrouping {
                 try owner.replaceSelection(with: "!")
                 try owner.undoGrouping {
@@ -79,7 +87,7 @@ public func groupsAndTransfer(_ input: [UInt8]) throws {
                     try append(&editor)
                 }
             }
-        } catch Interrupted.afterEdits {}
+        }
         try verify(owner)
     }
     try checkFoundation(RopeBuffer(initial))
