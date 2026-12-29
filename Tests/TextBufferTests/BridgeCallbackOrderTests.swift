@@ -100,7 +100,7 @@ private final class Host: NSObject, NSTextViewDelegate {
         #expect(host.undone() == "a")
     }
 
-    @Test func `an edit elsewhere during a composition discards the history`() {
+    @Test func `an edit elsewhere during a composition is undone with it`() {
         let host = Host("helloworld")
         host.insert("!", at: 10)
         host.compose("n", at: 5)
@@ -111,10 +111,11 @@ private final class Host: NSObject, NSTextViewDelegate {
         host.insert("X", at: 8)
         #expect(host.view.string == "zzhellonXworld!")
         #expect(host.undone() == "zzhellonworld!")
-        #expect(!host.bridge.log.canUndo)
+        #expect(host.undone() == "helloworld!")
+        #expect(host.undone() == "helloworld")
     }
 
-    @Test func `a composition begun inside another edit discards the history`() {
+    @Test func `a composition begun inside another edit is undone with it`() {
         let host = Host("a")
         host.duringNextEdit { host.compose("n", at: 1); return true }
         let start = NSRange(location: 0, length: 0)
@@ -124,7 +125,7 @@ private final class Host: NSObject, NSTextViewDelegate {
         host.insert("X", at: 3)
         #expect(host.view.string == "banX")
         #expect(host.undone() == "ban")
-        #expect(!host.bridge.log.canUndo)
+        #expect(host.undone() == "a")
     }
 
     @Test(arguments: [false, true])
@@ -239,6 +240,59 @@ private final class Host: NSObject, NSTextViewDelegate {
         }
     }
 
+    @Test func `forwarded edits and undo inside one editing group stay separate steps`() {
+        let host = Host("say hello now")
+        let storage = host.view.textStorage!
+        storage.beginEditing()
+        for (range, text) in [(NSRange(location: 4, length: 5), "HELLO"), (NSRange(location: 0, length: 9), "SAY HOWDY")] {
+            #expect(host.view.shouldChangeText(in: range, replacementString: text))
+            storage.replaceCharacters(in: range, with: text)
+            host.view.didChangeText()
+        }
+        #expect(host.undone() == "say HELLO now")
+        storage.endEditing()
+        #expect(host.undone() == "say hello now")
+        host.bridge.redo()
+        host.bridge.redo()
+        #expect(host.view.string == "SAY HOWDY now")
+    }
+
+    @Test func `a refusal beside highlighting costs no history`() {
+        let host = Host("")
+        host.view.layoutManager!.replaceTextStorage(HighlightingStorage())
+        host.insert("> hello world", at: 0)
+        host.refuseNextEdit()
+        host.insert("", at: 1, replacing: 1)
+        host.insert("", at: 8, replacing: 1)
+        host.refuseNextEdit()
+        host.insert("", at: 1, replacing: 1)
+        host.compose("n", at: 7, replacing: 2)
+        host.view.insertText("に", replacementRange: .notFound)
+        #expect(host.view.string == "> helloにrld")
+        #expect(host.undone() == "> hello orld")
+        #expect(host.undone() == "> hello world")
+        #expect(host.undone() == "")
+    }
+
+    @Test func `a refused edit does not explain an unforwarded one`() {
+        let host = Host("> hello world")
+        host.insert("!", at: 13)
+        host.refuseNextEdit()
+        host.insert("", at: 1, replacing: 1)
+        host.view.textStorage!.deleteCharacters(in: NSRange(location: 8, length: 1))
+        #expect(!host.bridge.log.canUndo)
+    }
+
+    @Test func `characters exchanged by a storage delegate discard the history`() {
+        let host = Host("ab")
+        host.insert("c", at: 2)
+        let uppercase = Uppercase()
+        host.view.textStorage!.delegate = uppercase
+        host.insert("d", at: 1)
+        #expect(host.view.string == "ADBC")
+        #expect(!host.bridge.log.canUndo)
+    }
+
     @Test func `an edit applied only in part discards the history`() {
         let host = Host("hello")
         host.insert("!", at: 5)
@@ -292,6 +346,14 @@ private final class TabsToSpaces: NSObject, NSTextStorageDelegate {
         _ storage: NSTextStorage, willProcessEditing mask: NSTextStorageEditActions, range: NSRange, changeInLength: Int
     ) {
         storage.mutableString.replaceOccurrences(of: "\t", with: "    ", range: range)
+    }
+}
+
+private final class Uppercase: NSObject, NSTextStorageDelegate {
+    func textStorage(
+        _ storage: NSTextStorage, willProcessEditing mask: NSTextStorageEditActions, range: NSRange, changeInLength: Int
+    ) {
+        storage.replaceCharacters(in: NSRange(location: 0, length: storage.length), with: storage.string.uppercased())
     }
 }
 
