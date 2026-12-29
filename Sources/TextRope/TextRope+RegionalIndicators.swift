@@ -29,8 +29,14 @@ extension TextRope {
         let position = findLeaf(utf16Offset: offset - 2)
         let chunk = position.node.chunk
         let index = String.Index(utf16Offset: position.offsetInLeaf, in: chunk)
-        guard String.Index(index, within: chunk) != nil,
-              (0x1F1E6...0x1F1FF).contains(chunk.unicodeScalars[index].value) else { return "" }
-        return String(chunk.unicodeScalars[index])
+        let indicators: ClosedRange<UInt32> = 0x1F1E6...0x1F1FF
+        guard let scalar = index.samePosition(in: chunk.unicodeScalars),
+              indicators.contains(chunk.unicodeScalars[scalar].value) else { return "" }
+        // A Prepend scalar can share the Character with its first indicator.
+        // Only a second indicator in the same Character completes a pair.
+        if String.Index(index, within: chunk) == nil,
+           let previous = chunk.unicodeScalars[..<scalar].last,
+           indicators.contains(previous.value) { return "" }
+        return String(chunk.unicodeScalars[scalar])
     }
 }

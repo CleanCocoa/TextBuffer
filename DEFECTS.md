@@ -298,3 +298,7 @@ Regression tests are `testWordRange_SubclassDeclaresItsOwn` and `testWordRange_V
 Reproduced on 0164c36 by `nestedDelegateEdits` on the main actor. Start empty. Stage b at zero, stage and commit a at zero, then commit b at zero. UTF-16 is [98, 97]. The second stage overwrote the first. Its commit consumed the only pending change, so the outer commit went unnoticed. Undo replayed the inverse of a against b, leaving [97]. A second commit for overlapping stages must invalidate history. A veto has no second commit and must keep history usable.
 
 The bridge remembers overlapping forwards until the next commit. An additional commit without another forward invalidates the log. A marked-text callback transfers responsibility to the composition baseline. The first attempted fix kept the discard armed and lost history on 16 of 32 cancellation cases. Both callback variants now pass, with undo and redo verified.
+
+### DEF-031: Prepend hides a lone indicator before a paste — `fixed`
+
+At f5fc85f start with 2042 ASCII a, U+0600, 🇩 and 2048 ASCII b. Insert 513 🇪 at UTF-16 offset 2045. The seam at byte 4096 splits a flag. Counts 1 through 512 passed. The DEF-027 prefix check assumed every indicator inside a Character was the second of a pair. A Prepend scalar also joins the first one. Inspect the preceding scalar inside that Character to distinguish them. See `testPrependBeforeIndicatorPaste`.
