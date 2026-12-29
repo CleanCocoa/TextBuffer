@@ -96,13 +96,7 @@ open class NSTextViewBuffer: @MainActor Buffer, @MainActor TextAnalysisCapable {
 
     @inlinable
     open func insert(_ content: String, at location: Int) throws(BufferAccessFailure) {
-        guard contains(range: NSRange(location: location, length: 0)) else {
-            throw BufferAccessFailure.outOfRange(
-                location: location,
-                available: self.range
-            )
-        }
-
+        try textView.nsMutableString.validateEdit(NSRange(location: location, length: 0))
         let selectedRange = self.selectedRange
         defer {
             textView.setSelectedRange(selectedRange
@@ -116,13 +110,7 @@ open class NSTextViewBuffer: @MainActor Buffer, @MainActor TextAnalysisCapable {
 
     @inlinable
     open func delete(in deletedRange: NSRange) throws(BufferAccessFailure) {
-        guard contains(range: deletedRange) else {
-            throw BufferAccessFailure.outOfRange(
-                requested: deletedRange,
-                available: self.range
-            )
-        }
-
+        try textView.nsMutableString.validateEdit(deletedRange)
         let selectedRange = self.selectedRange
         defer {
             textView.setSelectedRange(selectedRange.subtracting(deletedRange))
@@ -135,10 +123,7 @@ open class NSTextViewBuffer: @MainActor Buffer, @MainActor TextAnalysisCapable {
 
     @inlinable
     open func replace(range replacementRange: NSRange, with content: String) throws(BufferAccessFailure) {
-        guard contains(range: replacementRange) else {
-            throw BufferAccessFailure.outOfRange(requested: replacementRange, available: self.range)
-        }
-
+        try textView.nsMutableString.validateEdit(replacementRange)
         let selectedRange = self.selectedRange
         defer {
             // Restore the recoverable part of the formerly selected range. By default, when the replaced range overlaps with the text view's selection, it removes the selection and switches to 0-length insertion point.
@@ -162,6 +147,7 @@ open class NSTextViewBuffer: @MainActor Buffer, @MainActor TextAnalysisCapable {
     ///   ``replace(range:with:)`` instead, and reserve this method for attribute-only changes.
     @inlinable
     open func modifying<T>(affectedRange: NSRange, _ block: () -> T) throws(BufferAccessFailure) -> T {
+        try textView.nsMutableString.validateEdit(affectedRange)
         guard textView.shouldChangeText(in: affectedRange, replacementString: nil) else {
             throw BufferAccessFailure.modificationForbidden(in: affectedRange)
         }

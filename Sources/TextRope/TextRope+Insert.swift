@@ -1,15 +1,8 @@
 extension TextRope {
     /// - Invariant: `utf16Offset` must be in `0...utf16Count`.
     public mutating func insert(_ string: String, at utf16Offset: Int) {
-        _ = insertReportingLocation(string, at: utf16Offset)
-    }
-
-    /// The UTF-16 view can point between surrogate halves. Report the
-    /// actual splice position to undo recorders during the same descent.
-    package mutating func insertReportingLocation(_ string: String, at utf16Offset: Int) -> Int {
-        var actual = utf16Offset
         precondition(utf16Offset >= 0 && utf16Offset <= utf16Count, "insert offset \(utf16Offset) out of range 0...\(utf16Count)")
-        if string.isEmpty { return actual }
+        if string.isEmpty { return }
         let suffix = indicatorSuffix(at: utf16Offset)
         if !suffix.isEmpty {
             deleteSplice(in: utf16Offset..<(utf16Offset + suffix.utf16.count))
@@ -17,25 +10,24 @@ extension TextRope {
         let string = suffix.isEmpty ? string : string + suffix
         ensureUnique()
         if root.isLeaf {
-            spliceIntoLeaf(root, at: utf16Offset, content: string, actual: &actual)
+            spliceIntoLeaf(root, at: utf16Offset, content: string)
             if root.chunk.utf8.count > Node.maxChunkUTF8 {
                 root = Self.buildTree(from: Self.chunkLeaves(from: root.chunk[...]))
             }
-            return actual
+            return
         }
-        let siblings = insertIntoNode(root, at: utf16Offset, content: string, actual: &actual)
+        let siblings = insertIntoNode(root, at: utf16Offset, content: string)
         if !siblings.isEmpty {
             root = Self.buildTree(from: [root] + siblings)
         }
         while !root.isLeaf && root.children.count == 1 {
             root = root.children[0]
         }
-        return actual
     }
 
-    private func insertIntoNode(_ node: Node, at utf16Offset: Int, content: String, actual: inout Int) -> [Node] {
+    private func insertIntoNode(_ node: Node, at utf16Offset: Int, content: String) -> [Node] {
         if node.isLeaf {
-            return insertIntoLeaf(node, at: utf16Offset, content: content, actual: &actual)
+            return insertIntoLeaf(node, at: utf16Offset, content: content)
         }
 
         var remaining = utf16Offset
@@ -43,7 +35,7 @@ extension TextRope {
             let childUTF16 = node.children[i].summary.utf16
             if remaining < childUTF16 || i == node.children.count - 1 {
                 node.ensureUniqueChild(at: i)
-                let siblings = insertIntoNode(node.children[i], at: remaining, content: content, actual: &actual)
+                let siblings = insertIntoNode(node.children[i], at: remaining, content: content)
                 updateSummary(node)
                 if !siblings.isEmpty {
                     node.children.insert(contentsOf: siblings, at: i + 1)
@@ -78,8 +70,8 @@ extension TextRope {
         return []
     }
 
-    private func insertIntoLeaf(_ node: Node, at utf16Offset: Int, content: String, actual: inout Int) -> [Node] {
-        spliceIntoLeaf(node, at: utf16Offset, content: content, actual: &actual)
+    private func insertIntoLeaf(_ node: Node, at utf16Offset: Int, content: String) -> [Node] {
+        spliceIntoLeaf(node, at: utf16Offset, content: content)
 
         guard node.chunk.utf8.count > Node.maxChunkUTF8 else { return [] }
         // Re-chunk the whole overflowing leaf so a starved residual-band split is repaired
@@ -199,16 +191,13 @@ extension TextRope {
         return spine
     }
 
-    private func spliceIntoLeaf(_ node: Node, at utf16Offset: Int, content: String, actual: inout Int) {
+    private func spliceIntoLeaf(_ node: Node, at utf16Offset: Int, content: String) {
         let utf16View = node.chunk.utf16
         let insertIdx: String.Index
         if utf16Offset >= node.summary.utf16 {
             insertIdx = node.chunk.endIndex
         } else {
             insertIdx = utf16View.index(utf16View.startIndex, offsetBy: utf16Offset)
-            if insertIdx.samePosition(in: node.chunk.unicodeScalars) == nil {
-                actual -= 1
-            }
         }
 
         node.chunk.insert(contentsOf: content, at: insertIdx)

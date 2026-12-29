@@ -246,9 +246,9 @@ At c63f4df, delete the trailing half of 🎉 in a🎉b. Undo yielded ab🎉. Rep
 
 ## Editing boundaries (2026-12-29)
 
-**Decision, pending implementation.** Ordinary editor commands operate on whole Swift Characters. A skin tone picker replaces the complete emoji. Deliberate lower-level edits may address individual Unicode scalars inside a Character. Reject a text mutation through the throwing buffer API if either UTF-16 endpoint splits a surrogate pair, including a zero-length insertion point. Throw `BufferAccessFailure` before changing text, selection, undo or redo. Keep composed reads and exact undo payloads separate. This settles the direction raised in the 28 December journal. The raw, nonthrowing TextRope API and AppKit input method handling need separate integration checks.
+**Decision, scalar gate implemented.** Ordinary editor commands operate on whole Swift Characters. A skin tone picker replaces the complete emoji. Deliberate lower-level edits may address individual Unicode scalars inside a Character. Reject a text mutation through the throwing buffer API if either UTF-16 endpoint splits a surrogate pair, including a zero-length insertion point. Throw `BufferAccessFailure` before changing text, selection, undo or redo. Keep composed reads and exact undo payloads separate. This settles the direction raised in the 28 December journal. The raw, nonthrowing TextRope API and AppKit input method handling need separate integration checks.
 
-### DEF-025: Deleting half a surrogate can strand the caret beyond the document — `open`
+### DEF-025: Deleting half a surrogate can strand the caret beyond the document — `fixed`
 
 Reproduced at `48b99e5` with this failing check.
 
@@ -266,3 +266,5 @@ Actual selection was {2, 0} in document {0, 1}. The rope removed both units. Rop
 ### DEF-026: Regional indicator edits split flags across leaves — `fixed`
 
 At ff178a6, testRegionalIndicatorParityAcrossLeaves failed twice. Inserting or deleting one indicator before 4096 flags shifted pairing across leaf boundaries. Two adjacent Characters can still count as two after their boundary moves. Repartition the affected indicator run together.
+
+DEF-025 verification. The new rejection test failed on all four entry points before the fix. Validate original ranges before capture and callbacks. The exhaustive 120-span fixture now distinguishes scalar boundaries from rejected endpoints. Discard invalid AppKit staging only at commit.

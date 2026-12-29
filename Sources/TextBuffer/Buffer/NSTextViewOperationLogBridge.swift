@@ -44,7 +44,8 @@ public final class NSTextViewOperationLogBridge {
             let expectedLength = textLengthBefore - affectedRange.length + replacement.utf16.count
             guard string.length == expectedLength else { return false }
             let replacedRange = NSRange(location: affectedRange.location, length: replacement.utf16.count)
-            return string.substring(with: replacedRange) == replacement
+            return (try? string.validateEdit(replacedRange)) != nil
+                && string.substring(with: replacedRange).utf16.elementsEqual(replacement.utf16)
         }
 
         var bufferOperation: BufferOperation? {
@@ -100,6 +101,11 @@ public final class NSTextViewOperationLogBridge {
     public func shouldChangeText(in affectedRange: NSRange, replacementString: String?) {
         guard !isReplaying else { return }
         discardsHistoryAtCommit = false
+        if replacementString != nil, (try? textView.nsMutableString.validateEdit(affectedRange)) == nil {
+            pendingChange = nil
+            discardsHistoryAtCommit = true
+            return
+        }
         guard !textView.hasMarkedText() else {
             pendingChange = nil
             if compositionBaseline == nil, replacementString != nil {
@@ -223,7 +229,7 @@ public final class NSTextViewOperationLogBridge {
         committed.replacement = textView.nsMutableString.substring(
             with: NSRange(location: baseline.affectedRange.location, length: committedLength)
         )
-        guard committed.replacement != baseline.oldContent else { return }
+        guard !committed.replacement.utf16.elementsEqual(baseline.oldContent.utf16) else { return }
         log.breakCoalescing()
         commit(committed)
         log.breakCoalescing()
@@ -352,6 +358,7 @@ extension NSTextViewOperationLogBridge: PuppetUndoManagerDelegate {
 @MainActor
 final class ReplayingNSTextViewBuffer: NSTextViewBuffer {
     override func insert(_ content: String, at location: Int) throws(BufferAccessFailure) {
+        try textView.nsMutableString.validateEdit(NSRange(location: location, length: 0))
         let affectedRange = NSRange(location: location, length: 0)
         guard textView.shouldChangeText(in: affectedRange, replacementString: content) else {
             throw BufferAccessFailure.modificationForbidden(in: affectedRange)
@@ -361,6 +368,7 @@ final class ReplayingNSTextViewBuffer: NSTextViewBuffer {
     }
 
     override func delete(in deletedRange: NSRange) throws(BufferAccessFailure) {
+        try textView.nsMutableString.validateEdit(deletedRange)
         guard textView.shouldChangeText(in: deletedRange, replacementString: "") else {
             throw BufferAccessFailure.modificationForbidden(in: deletedRange)
         }
@@ -369,6 +377,7 @@ final class ReplayingNSTextViewBuffer: NSTextViewBuffer {
     }
 
     override func replace(range replacementRange: NSRange, with content: String) throws(BufferAccessFailure) {
+        try textView.nsMutableString.validateEdit(replacementRange)
         guard textView.shouldChangeText(in: replacementRange, replacementString: content) else {
             throw BufferAccessFailure.modificationForbidden(in: replacementRange)
         }
