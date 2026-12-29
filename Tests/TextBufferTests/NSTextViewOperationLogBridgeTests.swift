@@ -1345,4 +1345,45 @@ func malformedStagingOnlyDiscardsHistoryOnCommit() {
     bridge.textDidChange()
     #expect(!bridge.log.canUndo)
 }
+
+// A host can start another edit while deciding whether to accept the first.
+// The two shouldChange callbacks then precede both commits.
+@Test @MainActor
+func nestedDelegateEdits() {
+    let (view, bridge) = makeBridgedTextView()
+    let start = NSRange(location: 0, length: 0)
+    bridge.shouldChangeText(in: start, replacementString: "b")
+    type("a", replacing: start, in: view, forwardingTo: bridge)
+    #expect(bridge.log.canUndo)
+    view.insertText("b", replacementRange: start)
+    bridge.textDidChange()
+    #expect(view.string == "ba")
+    #expect(!bridge.log.canUndo)
+    bridge.undo()
+    #expect(view.string == "ba")
+}
+
+@Test @MainActor
+func vetoThenCancelledComposition() {
+    for count in 0..<8 {
+        for marked in ["に", "e\u{301}", "👍🏽", "🇩🇪"] {
+            let prefix = String(repeating: "a", count: count)
+            let (view, bridge) = makeBridgedTextView(prefix)
+            type("!", replacing: NSRange(location: count, length: 0), in: view, forwardingTo: bridge)
+            let before = bridge.log
+            let point = NSRange(location: count + 1, length: 0)
+            bridge.shouldChangeText(in: point, replacementString: "veto")
+            markText(marked, replacing: point, in: view, forwardingTo: bridge)
+            view.textStorage!.replaceCharacters(in: view.markedRange(), with: "")
+            view.unmarkText()
+            if count.isMultiple(of: 2) { bridge.textDidChange() }
+            #expect(bridge.log == before)
+            bridge.undo()
+            #expect(view.string.utf16.elementsEqual(prefix.utf16))
+            bridge.redo()
+            #expect(view.string.utf16.elementsEqual((prefix + "!").utf16))
+            #expect(bridge.log == before)
+        }
+    }
+}
 #endif

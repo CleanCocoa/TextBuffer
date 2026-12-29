@@ -66,9 +66,22 @@ public final class NSTextViewOperationLogBridge {
 
     /// The mirrored undo history. A value type: copy it to snapshot or transfer undo state.
     public private(set) var log: OperationLog
-    private var pendingChange: PendingChange?
+
+    private enum Stage {
+        case idle
+        case discard
+        case forwarded(PendingChange?, supersededEdit: Bool)
+
+        var hasEdit: Bool {
+            switch self {
+            case .idle, .forwarded(nil, _): false
+            case .discard, .forwarded(.some, _): true
+            }
+        }
+    }
+
+    private var stage = Stage.idle
     private var compositionBaseline: PendingChange?
-    private var discardsHistoryAtCommit = false
     private var isReplaying = false
     private let replayBuffer: ReplayingNSTextViewBuffer
     private var puppetUndoManager: PuppetUndoManager?
@@ -100,14 +113,13 @@ public final class NSTextViewOperationLogBridge {
     /// folded into stale composition math.
     public func shouldChangeText(in affectedRange: NSRange, replacementString: String?) {
         guard !isReplaying else { return }
-        discardsHistoryAtCommit = false
+        let superseded = stage.hasEdit
+        stage = .idle
         if replacementString != nil, (try? textView.nsMutableString.validateEdit(affectedRange)) == nil {
-            pendingChange = nil
-            discardsHistoryAtCommit = true
+            stage = .discard
             return
         }
         guard !textView.hasMarkedText() else {
-            pendingChange = nil
             if compositionBaseline == nil, replacementString != nil {
                 compositionBaseline = PendingChange(
                     affectedRange: affectedRange,
@@ -121,17 +133,18 @@ public final class NSTextViewOperationLogBridge {
         }
         resolveStaleCompositionBaseline()
         guard let replacementString else {
-            pendingChange = nil
+            stage = .forwarded(nil, supersededEdit: superseded)
             log.breakCoalescing()
             return
         }
-        pendingChange = PendingChange(
+        let edit = PendingChange(
             affectedRange: affectedRange,
             oldContent: textView.nsMutableString.substring(with: affectedRange),
             replacement: replacementString,
             selectionBefore: textView.selectedRange,
             textLengthBefore: textView.nsMutableString.length
         )
+        stage = .forwarded(edit, supersededEdit: superseded)
     }
 
     /// Stages a multi-range edit. Forward from
@@ -157,13 +170,14 @@ public final class NSTextViewOperationLogBridge {
         if affectedRanges.count == 1, replacementStrings.count == 1 {
             shouldChangeText(in: affectedRanges[0].rangeValue, replacementString: replacementStrings[0])
         } else {
-            pendingChange = nil
-            discardsHistoryAtCommit = true
+            stage = .discard
         }
     }
 
     /// Commits the staged edit to the log as one undo group. Forward from
-    /// `NSTextDelegate.textDidChange(_:)`. Without a staged edit, this is a no-op.
+    /// `NSTextDelegate.textDidChange(_:)`. A second commit after
+    /// overlapping delegate forwards invalidates history. An edit that was merely
+    /// vetoed sends no second commit and leaves the new history available.
     ///
     /// When the view's content is inconsistent with the staged edit — e.g. a multi-range edit
     /// like find-and-replace-all funneled more than one range through
@@ -175,28 +189,34 @@ public final class NSTextViewOperationLogBridge {
     /// which marks the log for discard here whenever an edit spans more than one range.
     public func textDidChange() {
         guard !isReplaying else { return }
-        if discardsHistoryAtCommit {
-            discardsHistoryAtCommit = false
-            pendingChange = nil
+        let pending: PendingChange?
+        switch stage {
+        case .discard:
+            stage = .idle
             compositionBaseline = nil
             log = OperationLog()
             return
+        case .idle:
+            pending = nil
+        case .forwarded(let edit, let superseded):
+            // A second forward can mean a veto or a nested edit. Only a
+            // second commit without another forward tells us it was nested.
+            stage = superseded ? .discard : .idle
+            pending = edit
         }
         if textView.hasMarkedText() {
-            if compositionBaseline == nil {
-                compositionBaseline = pendingChange
-            }
-            pendingChange = nil
+            // Further callbacks belong to this composition, including a
+            // cancellation that restores the baseline without a new forward.
+            stage = .idle
+            if compositionBaseline == nil { compositionBaseline = pending }
             return
         }
         if let baseline = compositionBaseline {
             compositionBaseline = nil
-            pendingChange = nil
             commitComposition(from: baseline)
             return
         }
-        guard let pending = pendingChange else { return }
-        pendingChange = nil
+        guard let pending else { return }
         commit(pending)
     }
 

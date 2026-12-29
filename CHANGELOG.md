@@ -15,7 +15,7 @@
 
 - Undo preserves the exact removed UTF-16 text, including an isolated combining mark. Character commands restore the original and resulting selections on undo and redo. Rejected edits preserve redo, and completed edits in a throwing group remain undoable.
 - Overflowing ranges fail safely. Rope edits preserve flag pairing across leaves, and replacing the final trailing surrogate through raw `TextRope` no longer traps.
-- The AppKit history bridge discards unrecordable split-surrogate edits on commit. A veto leaves history intact.
+- The AppKit history bridge discards unrecordable split-surrogate edits on commit. A veto leaves history intact. Overlapping delegate edits that commit twice invalidate history before it can replay against different text.
 
 ### Performance
 

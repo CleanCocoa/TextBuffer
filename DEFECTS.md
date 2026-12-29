@@ -292,3 +292,9 @@ sh Tests/CompileFixtures/check.sh [package-root]
 ```
 
 Regression tests are `testWordRange_SubclassDeclaresItsOwn` and `testWordRange_ViewAndCustomContent`, which covers direct and generic calls. They check results and cannot detect a lost speedup. The journal's release benchmark covers that and is still to be repeated for this fix.
+
+### DEF-030: Nested delegate edits leave the inner history on different text — `fixed`
+
+Reproduced on 0164c36 by `nestedDelegateEdits` on the main actor. Start empty. Stage b at zero, stage and commit a at zero, then commit b at zero. UTF-16 is [98, 97]. The second stage overwrote the first. Its commit consumed the only pending change, so the outer commit went unnoticed. Undo replayed the inverse of a against b, leaving [97]. A second commit for overlapping stages must invalidate history. A veto has no second commit and must keep history usable.
+
+The bridge remembers overlapping forwards until the next commit. An additional commit without another forward invalidates the log. A marked-text callback transfers responsibility to the composition baseline. The first attempted fix kept the discard armed and lost history on 16 of 32 cancellation cases. Both callback variants now pass, with undo and redo verified.
