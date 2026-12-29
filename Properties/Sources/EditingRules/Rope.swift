@@ -20,6 +20,8 @@ public func ropeEdits(_ input: [UInt8]) throws {
         "क", "\u{94D}", "e\u{301}", String(repeating: "🇪🇫", count: 150), String(repeating: "🇪", count: 257),
         "e" + String(repeating: "\u{301}", count: 1100), String(repeating: "b", count: 1023), String(repeating: "c\r\n", count: 700),
     ]
+    // One Character that falls apart when a joiner goes.
+    let joined = String(repeating: "👩\u{200D}", count: 320)
     while let byte = bytes.next() {
         let place = next()
         let length = next()
@@ -29,7 +31,7 @@ public func ropeEdits(_ input: [UInt8]) throws {
         let start = trial.scalarOffset(place.isMultiple(of: 2) ? near : trial.units.count * place / 255)
         let removed = [0, 0, 1, 2, 3, 5, 1024, 5000][length % 8]
         let end = trial.scalarOffset(start + removed)
-        let insert = byte >= 224 ? large[Int(byte % 2)] : fragments[Int(byte) % fragments.count]
+        let insert = byte >= 240 ? joined : byte >= 224 ? large[Int(byte % 2)] : fragments[Int(byte) % fragments.count]
         try trial.splice(start..<max(start, end), with: insert)
     }
     try trial.finish()

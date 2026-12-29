@@ -80,4 +80,23 @@ final class ContextualSeamTests: XCTestCase {
         rope.delete(in: 2647..<3048)
         verifyTreeInvariants(rope)
     }
+
+    func testDeletingInsideOversizedCharacterSplitsItsLeaf() {
+        let emoji = String(repeating: "👩\u{200D}", count: 300)
+        let cases = [
+            ("joiner", String(emoji.unicodeScalars.dropLast()), "\u{200D}", emoji + "👩"),
+            ("emoji between joiners", emoji, "👩", "\u{200D}" + emoji + "👩"),
+            ("Hangul vowel", String(repeating: "\u{1100}", count: 400), "\u{1161}", String(repeating: "\u{11A8}", count: 400)),
+        ]
+        for (name, left, removed, right) in cases {
+            for padding in [0, 2048] {
+                let ascii = String(repeating: "a", count: padding)
+                let start = padding + left.utf16.count
+                var rope = TextRope(ascii + left + removed + right + ascii)
+                rope.delete(in: start..<start + removed.utf16.count)
+                XCTAssertTrue(rope.content.utf16.elementsEqual((ascii + left + right + ascii).utf16), name)
+                XCTAssertEqual(treeInvariantViolations(in: rope), [], "\(name), \(padding) a on each side")
+            }
+        }
+    }
 }

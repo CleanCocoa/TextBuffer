@@ -330,3 +330,7 @@ On e6e03b4 start empty, stage b, stage a, insert c, commit a, insert d, commit b
 ### DEF-038: Splitting beside a long Character takes quadratic time — `fixed`
 
 On d80c2bf put e followed by 1500 combining acute accents after 4096 a and insert one more accent. Each insertion took 56 ms in a release build, against 2 µs in plain text. The coverage-guided fuzzer exposed it by running only 12 inputs per second. The split-point search tested every byte in its window, and each test rescanned the whole Character. No boundary lies inside a Character, so its two edges answer the search in one lookup. The same insertion now takes 0.6 ms. `BoundarySearchTests` compares both searches with an enumeration of all boundaries. It passed before and after the change and does not measure time.
+
+### DEF-039: Deleting inside an oversized Character leaves an oversized leaf — `fixed`
+
+Found by review on d80c2bf, already present at d62bd11. Join 601 👩 with U+200D (4204 bytes, one Character) and delete the 300th joiner. The leaf keeps 4201 bytes but now holds two Characters, although a leaf may exceed 2048 bytes only as a single one. Text, counts and seams stayed right. Deletion reported only undersized leaves. It now divides an oversized leaf again, also when the root is that leaf. See `testDeletingInsideOversizedCharacterSplitsItsLeaf`. The generated rope edits missed it because no fragment held a Character that long with a joiner in the middle. With such a fragment, the fuzzer finds the fault on the old deletion within a minute.
