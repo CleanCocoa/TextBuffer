@@ -270,3 +270,4 @@ Start from main in a fresh lease. Use ADR-015, DEF-019 through DEF-028 and the e
 
 - [x] Isolate the generator in [Properties](Properties/README.md). Against 7b7e7bd a planted caret error shrank from 18 edits to one in 17 iterations. The fixed seed reproduced the same error. Normal control passed.
 - [ ] Share editor and raw-rope checks with the coverage driver, verify the historical regression and record the targeted probes below.
+- [x] Generated scalar splices with per-edit undo, redo and full rewind across five history owners. Restoring DEF-021's old payload capture on 7b7e7bd in a disposable copy failed and shrank to one edit ([replay](Properties/README.md#check-def-021)).
