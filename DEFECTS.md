@@ -279,20 +279,16 @@ testChoosingCurrentSkinTonePreservesRedo failed in the first command implementat
 
 ## Release compatibility review (2026-12-29)
 
-### DEF-029: External text view subclasses can lose source compatibility — `open`
+### DEF-029: External text view subclasses can lose source compatibility — `fixed`
 
-An external Swift 6 client compiled against 0.12.0. Against af84715 the same declaration fails with “overriding non-open instance method outside of its defining module”. In a separate checkout of each revision, run this macOS regression check from the package root.
+An external Swift 6 client subclassing `NSTextViewBuffer` with its own `wordRange(for:)` compiled against 0.12.0. Against af84715 the same declaration fails with “overriding non-open instance method outside of its defining module”. The word-search optimization had introduced a concrete public class method. The old protocol default allowed a subclass to define its own same-named method. Adding `override` alone could not fix this.
+
+The method now lives in `extension TextAnalysisCapable where Self: NSTextViewBuffer`. The class has no such member, so a subclass can declare one. Swift still picks the more specific extension over the general default, both for direct calls and as the protocol witness. No separate storage provider or dynamic cast is needed. Subclasses keep searching their own `content`.
+
+Check the unchanged client against any checkout, for example one of 0.12.0. The script exits with 0 for compatible, 1 for rejected and 2 for inconclusive.
 
 ```sh
-swift build -j 4
-bin=$(swift build --show-bin-path)
-swiftc -swift-version 6 -typecheck -I "$bin" -I "$bin/Modules" - <<'SWIFT'
-import AppKit
-import TextBuffer
-final class Client: NSTextViewBuffer {
-    func wordRange(for r: NSRange) throws(BufferAccessFailure) -> NSRange { r }
-}
-SWIFT
+sh Tests/CompileFixtures/check.sh [package-root]
 ```
 
-The word-search optimization introduced a concrete public method at `NSTextViewBuffer.swift:54`. The old protocol default allowed a subclass to define its own same-named method. Adding `override` alone cannot fix this. Restore the default as the public entry point and investigate a separate internal storage provider that respects main-actor isolation. Retain the projected-content subclass test and repeat the journal's large-view word benchmark. Verify the unchanged external client compiles before removing the changelog warning.
+Regression tests are `testWordRange_SubclassDeclaresItsOwn` and `testWordRange_ViewAndCustomContent`, which covers direct and generic calls. They check results and cannot detect a lost speedup. The journal's release benchmark covers that and is still to be repeated for this fix.

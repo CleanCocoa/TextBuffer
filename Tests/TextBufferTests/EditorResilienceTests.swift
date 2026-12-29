@@ -226,11 +226,32 @@ extension EditorResilienceTests {
         final class Projected: NSTextViewBuffer {
             override var content: String { "a bcd" + String(repeating: " ", count: 70_000) }
         }
+        func generic<B: TextAnalysisCapable>(_ buffer: B, _ range: NSRange) throws -> NSRange where B.Range == NSRange {
+            try buffer.wordRange(for: range)
+        }
         let view = NSTextView(frame: .zero)
         view.string = "abc d" + String(repeating: " ", count: 70_000)
         let point = NSRange(location: 0, length: 0)
         XCTAssertEqual(try NSTextViewBuffer(textView: view).wordRange(for: point), NSRange(location: 0, length: 3))
         XCTAssertEqual(try Projected(textView: view).wordRange(for: point), NSRange(location: 0, length: 1))
+        XCTAssertEqual(try generic(NSTextViewBuffer(textView: view), point), NSRange(location: 0, length: 3))
+        XCTAssertEqual(try generic(Projected(textView: view), point), NSRange(location: 0, length: 1))
+    }
+
+    @MainActor
+    func testWordRange_SubclassDeclaresItsOwn() throws {
+        final class Client: NSTextViewBuffer {
+            func wordRange(for r: NSRange) throws(BufferAccessFailure) -> NSRange { r }
+            func inheritedWordRange(for r: NSRange) throws(BufferAccessFailure) -> NSRange {
+                try super.wordRange(for: r)
+            }
+        }
+        let view = NSTextView(frame: .zero)
+        view.string = "abc d"
+        let point = NSRange(location: 0, length: 0)
+        let client = Client(textView: view)
+        XCTAssertEqual(try client.wordRange(for: point), point)
+        XCTAssertEqual(try client.inheritedWordRange(for: point), NSRange(location: 0, length: 3))
     }
 }
 #endif
