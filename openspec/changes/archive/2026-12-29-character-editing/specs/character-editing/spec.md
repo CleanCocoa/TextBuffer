@@ -5,3 +5,15 @@ Throwing buffer mutations SHALL reject endpoints inside surrogate pairs before c
 #### Scenario: Skin tone picker
 - **WHEN** replacing 👍🏽 at offset zero with 👍🏻
 - **THEN** the complete emoji is replaced and the caret is at UTF-16 offset four
+
+#### Scenario: Explicit expansion
+- **WHEN** only the skin tone is selected
+- **THEN** deletion fails and explicit expansion returns the entire emoji
+
+#### Scenario: Invalid insertion
+- **WHEN** an insertion point splits a surrogate pair
+- **THEN** a BufferAccessFailure precedes any callback, mutation or undo capture
+
+#### Scenario: Joining characters
+- **WHEN** backward deletion joins CR and LF
+- **THEN** the caret precedes the resulting CRLF and undo restores the exact former text and selection
