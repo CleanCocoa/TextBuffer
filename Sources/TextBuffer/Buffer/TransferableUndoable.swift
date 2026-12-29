@@ -22,7 +22,7 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
     public typealias Range = NSRange
     public typealias Content = String
 
-    private let base: Base
+    let base: Base
     public internal(set) var log: OperationLog
     private var puppetUndoManager: PuppetUndoManager?
 

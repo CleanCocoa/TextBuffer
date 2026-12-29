@@ -118,3 +118,10 @@ extension TextRope {
         return result
     }
 }
+
+extension TextRope {
+    package func characterChunk(at offset: Int) -> (String, Int) {
+        let leaf = findLeaf(utf16Offset: offset)
+        return (leaf.node.chunk, leaf.offsetInLeaf)
+    }
+}

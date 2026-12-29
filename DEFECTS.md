@@ -272,3 +272,7 @@ DEF-025 verification. The new rejection test failed on all four entry points bef
 ### DEF-027: Indicator repair misses pasted runs and moves raw suffixes — `fixed`
 
 At 59dc7b3, testFlagPasteAfterUnpairedIndicator failed twice. A paste of 512 paired flags following a single indicator at a seam left the next seam invalid. Include the leading unpaired indicator in the splice. Raw deletion of 1..<2 in 🎉🇩🇪x plus padding yielded x🇩🇪. Reinsert at the actual deletion start derived from the removed length.
+
+### DEF-028: Choosing the same skin tone clears redo — `fixed`
+
+testChoosingCurrentSkinTonePreservesRedo failed in the first command implementation. An identical replacement registered a new operation. Compare exact UTF-16 content and only collapse the selection for an unchanged replacement.

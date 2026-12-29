@@ -1,6 +1,7 @@
 //  Copyright © 2024 Christian Tietze. All rights reserved. Distributed under the MIT License.
 
 import Foundation
+
 /// Error thrown by ``Buffer`` operations when access would be out of range or a modification is forbidden.
 public struct BufferAccessFailure: Error, Sendable {
     public let label: String

@@ -48,7 +48,7 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
     public typealias Range = NSRange
     public typealias Content = Base.Content
 
-    private let base: Base
+    let base: Base
 
     public var content: Base.Content { base.content }
     public var range: Base.Range { base.range }
