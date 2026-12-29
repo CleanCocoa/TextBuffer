@@ -455,3 +455,19 @@ final class TextRopeInsertTests: XCTestCase {
         }
     }
 }
+
+extension TextRopeInsertTests {
+    func testRegionalIndicatorParityAcrossLeaves() {
+        let flags = String(repeating: "🇩🇪", count: 4096)
+        let original = TextRope(flags)
+        var rope = original
+        rope.delete(in: 0..<2)
+        XCTAssertEqual(rope.content, "🇪" + flags.dropFirst())
+        XCTAssertEqual(leafSeamViolations(in: rope.root), [])
+        rope = original
+        rope.insert("🇦", at: 0)
+        XCTAssertEqual(rope.content, "🇦" + flags)
+        XCTAssertEqual(leafSeamViolations(in: rope.root), [])
+        XCTAssertEqual(original.content, flags)
+    }
+}

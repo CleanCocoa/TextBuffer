@@ -1,8 +1,8 @@
 extension TextRope {
     /// Detects a grapheme seam between two adjacent subtrees (DEF-016): the left
-    /// subtree's last `Character` and the right subtree's first `Character` join into a
-    /// single grapheme cluster under Swift stdlib segmentation — their concatenation
-    /// forms fewer than two `Character`s. `\r\n` is the named special case (one Swift
+    /// subtree's last `Character` and the right subtree's first `Character` lose their
+    /// boundary under Swift stdlib segmentation. Regional indicators can
+    /// regroup without changing the count. `\r\n` is the named special case (one Swift
     /// `Character`), matched by the general rule instead of by byte comparison.
     ///
     /// Producer/validator pairing: this predicate must stay in agreement with the
@@ -18,7 +18,8 @@ extension TextRope {
         while !first.isLeaf { first = first.children[0] }
         guard let rightEdge = first.chunk.first else { return false }
 
-        return (String(leftEdge) + String(rightEdge)).count < 2
+        let joined = String(leftEdge) + String(rightEdge)
+        return joined.first!.utf8.count != leftEdge.utf8.count
     }
     /// Detects an adjacent-subtree pair whose facing edge leaves include an undersized
     /// one that the cross-seam combination could conformingly absorb (DEF-017, design

@@ -262,3 +262,7 @@ assert(buffer.range.contains(buffer.selectedRange))
 Actual selection was {2, 0} in document {0, 1}. The rope removed both units. RopeBuffer subtracted the requested one unit from the caret. The new rejection test should expect unchanged a🎉 and caret 3, with redo still available. Cover both endpoints, all three reference buffers, SendableRopeBuffer and undo wrappers. Migrate the current half-pair success tests in EditorResilienceTests with the contract change. Exercise transferred histories before tightening replay because OperationLog treats replay errors as invariant failures.
 
 **Separate editor concern.** Deleting X from `\rX\n` with the caret at 2 produced CRLF and caret 1, inside the new Character. Removing the first regional indicator from 🇩🇪🇫🇷 with the caret at 4 produced caret 2 with boundaries 0, 4, 6. Both edits were scalar-aligned and undo restored the original UTF-16 and caret. Resolve visible selections against the resulting text with the editor's movement direction. Preserve exact scalar ranges for inverse operations. Check marked text and cancellation in a live input method before applying any caret adjustment during composition.
+
+### DEF-026: Regional indicator edits split flags across leaves — `fixed`
+
+At ff178a6, testRegionalIndicatorParityAcrossLeaves failed twice. Inserting or deleting one indicator before 4096 flags shifted pairing across leaf boundaries. Two adjacent Characters can still count as two after their boundary moves. Repartition the affected indicator run together.
