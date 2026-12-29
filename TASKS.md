@@ -228,3 +228,9 @@ Critical path: 010 → 011 → 013 → 014 → 015 → 017 → 018 → 019 → 0
 | COW path-copying bugs in rope | High | TASK-012, TASK-018 (stress tests) |
 | UTF-16 ↔ UTF-8 offset translation | Medium | TASK-014 (surrogate pair edge cases) |
 | Rope rebalancing correctness | High | TASK-015, 016, 018 |
+
+## Whole-character editing · 2026-12-29
+
+- [x] Implement ADR-015 on in-memory buffers and undo owners. Cover UTF-16 rejection, transfer, exact selection replay and rope invariants (DEF-025 through DEF-028).
+- [x] Add release benchmarks and seeded reference-model checks. See the December editor journal.
+- [ ] Keep live input-method commit and cancellation in the existing T2 IME end-to-end work. Native commands remain with AppKit.

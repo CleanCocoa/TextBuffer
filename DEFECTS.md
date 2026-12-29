@@ -246,9 +246,9 @@ At c63f4df, delete the trailing half of 🎉 in a🎉b. Undo yielded ab🎉. Rep
 
 ## Editing boundaries (2026-12-29)
 
-**Decision, pending implementation.** Ordinary editor commands operate on whole Swift Characters. A skin tone picker replaces the complete emoji. Deliberate lower-level edits may address individual Unicode scalars inside a Character. Reject a text mutation through the throwing buffer API if either UTF-16 endpoint splits a surrogate pair, including a zero-length insertion point. Throw `BufferAccessFailure` before changing text, selection, undo or redo. Keep composed reads and exact undo payloads separate. This settles the direction raised in the 28 December journal. The raw, nonthrowing TextRope API and AppKit input method handling need separate integration checks.
+**Implemented in ADR-015 and CharacterEditing.** Ordinary editor commands operate on whole Swift Characters. A skin tone picker replaces the complete emoji. Deliberate lower-level edits may address individual Unicode scalars inside a Character. Reject a text mutation through the throwing buffer API if either UTF-16 endpoint splits a surrogate pair, including a zero-length insertion point. Throw `BufferAccessFailure` before changing text, selection, undo or redo. Keep composed reads and exact undo payloads separate. This settles the direction raised in the 28 December journal. The nonthrowing TextRope API retains its raw splice behavior. AppKit continues to handle marked text.
 
-### DEF-025: Deleting half a surrogate can strand the caret beyond the document — `open`
+### DEF-025: Deleting half a surrogate can strand the caret beyond the document — `fixed`
 
 Reproduced at `48b99e5` with this failing check.
 
@@ -259,6 +259,20 @@ try buffer.delete(in: NSRange(location: 2, length: 1))
 assert(buffer.range.contains(buffer.selectedRange))
 ```
 
-Actual selection was {2, 0} in document {0, 1}. The rope removed both units. RopeBuffer subtracted the requested one unit from the caret. The new rejection test should expect unchanged a🎉 and caret 3, with redo still available. Cover both endpoints, all three reference buffers, SendableRopeBuffer and undo wrappers. Migrate the current half-pair success tests in EditorResilienceTests with the contract change. Exercise transferred histories before tightening replay because OperationLog treats replay errors as invariant failures.
+Actual selection was {2, 0} in document {0, 1}. The rope removed both units. RopeBuffer subtracted the requested one unit from the caret. The rejection test now expects unchanged a🎉 and caret 3, with redo still available.
+
+DEF-025 verification. The new rejection test failed on all four entry points before the fix. Validate original ranges before capture and callbacks. The exhaustive 120-span fixture now distinguishes scalar boundaries from rejected endpoints. Discard invalid AppKit staging only at commit.
 
 **Separate editor concern.** Deleting X from `\rX\n` with the caret at 2 produced CRLF and caret 1, inside the new Character. Removing the first regional indicator from 🇩🇪🇫🇷 with the caret at 4 produced caret 2 with boundaries 0, 4, 6. Both edits were scalar-aligned and undo restored the original UTF-16 and caret. Resolve visible selections against the resulting text with the editor's movement direction. Preserve exact scalar ranges for inverse operations. Check marked text and cancellation in a live input method before applying any caret adjustment during composition.
+
+### DEF-026: Regional indicator edits split flags across leaves — `fixed`
+
+At ff178a6, testRegionalIndicatorParityAcrossLeaves failed twice. Inserting or deleting one indicator before 4096 flags shifted pairing across leaf boundaries. Two adjacent Characters can still count as two after their boundary moves. Repartition the affected indicator run together.
+
+### DEF-027: Indicator repair misses pasted runs and moves raw suffixes — `fixed`
+
+At 59dc7b3, testFlagPasteAfterUnpairedIndicator failed twice. A paste of 512 paired flags following a single indicator at a seam left the next seam invalid. Include the leading unpaired indicator in the splice. Raw deletion of 1..<2 in 🎉🇩🇪x plus padding yielded x🇩🇪. Reinsert at the actual deletion start derived from the removed length.
+
+### DEF-028: Choosing the same skin tone clears redo — `fixed`
+
+testChoosingCurrentSkinTonePreservesRedo failed in the first command implementation. An identical replacement registered a new operation. Compare exact UTF-16 content and only collapse the selection for an unchanged replacement.

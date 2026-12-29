@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Added `CharacterEditing` to in-memory buffers and their undo wrappers. Commands use whole Swift Characters and restore selections on replay.
+- Throwing text edits now reject split-surrogate UTF-16 endpoints with `BufferAccessFailure`. Callers relying on rounding must supply scalar-aligned ranges. Public composed reads and raw TextRope signatures remain unchanged.
+- Fixed flag pairing across rope leaves after scalar edits and pastes.
+
 ## 0.12.0
 
 ### Changed

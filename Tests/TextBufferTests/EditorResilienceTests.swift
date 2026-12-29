@@ -237,59 +237,38 @@ extension EditorResilienceTests {
 
 extension EditorResilienceTests {
     @MainActor
-    func testInsert_BetweenSurrogates_UndoUsesActualLocation() throws {
-        let editor = TransferableUndoable(RopeBuffer("a🎉b"))
-        try editor.insert("x", at: 2)
-        XCTAssertEqual(editor.content, "ax🎉b")
+    func testSplitSurrogatesFailBeforeMutation() throws {
+        func check<B: Buffer>(_ buffer: B) throws where B.Range == NSRange, B.Content == String {
+            buffer.selectedRange = NSRange(location: 3, length: 0)
+            XCTAssertThrowsError(try buffer.insert("x", at: 2))
+            XCTAssertThrowsError(try buffer.delete(in: NSRange(location: 2, length: 1)))
+            XCTAssertThrowsError(try buffer.replace(range: NSRange(location: 1, length: 1), with: "x"))
+            XCTAssertThrowsError(try buffer.modifying(affectedRange: NSRange(location: 2, length: 0)) { XCTFail() })
+            XCTAssertEqual(buffer.content, "a🎉")
+            XCTAssertEqual(buffer.selectedRange, NSRange(location: 3, length: 0))
+        }
+        try check(MutableStringBuffer("a🎉"))
+        try check(RopeBuffer("a🎉"))
+        try check(Undoable(RopeBuffer("a🎉")))
+        let editor = TransferableUndoable(RopeBuffer("a🎉"))
+        try editor.insert("!", at: 3)
         editor.undo()
-        XCTAssertEqual(editor.content, "a🎉b")
-        editor.redo()
-        XCTAssertEqual(editor.content, "ax🎉b")
-
-        var value = SendableRopeBuffer("a🎉b")
-        try value.insert("x", at: 2)
-        value.undo()
-        XCTAssertEqual(value.content, "a🎉b")
-
-        let foundation = Undoable(RopeBuffer("a🎉b"))
-        try foundation.insert("x", at: 2)
-        foundation.undo()
-        XCTAssertEqual(foundation.content, "a🎉b")
+        try check(editor)
+        XCTAssertTrue(editor.canRedo)
+        var value = SendableRopeBuffer("a🎉")
+        XCTAssertThrowsError(try value.insert("x", at: 2))
+        XCTAssertFalse(value.canUndo)
+        #if os(macOS)
+        let view = NSTextView(frame: .zero)
+        view.string = "a🎉"
+        try check(NSTextViewBuffer(textView: view))
+        #endif
     }
-}
 
-extension EditorResilienceTests {
     func testTrailingSurrogateAtEnd_ReplacementCanComplete() {
         var rope = TextRope("a🎉")
         rope.replace(range: 2..<3, with: "x")
         XCTAssertEqual(rope.content, "ax")
-    }
-}
-
-extension EditorResilienceTests {
-    @MainActor
-    func testHalfSurrogateEdits_ReplayActualRopeSpan() throws {
-        for span in [NSRange(location: 1, length: 1), NSRange(location: 2, length: 1),
-                     NSRange(location: 2, length: 0)] {
-            let editor = TransferableUndoable(RopeBuffer("a🎉b"))
-            try editor.replace(range: span, with: "x")
-            let edited = span.location == 2 && span.length == 1 ? "abx" : "ax🎉b"
-            XCTAssertEqual(editor.content, edited)
-            editor.undo()
-            XCTAssertEqual(editor.content, "a🎉b", "\(span)")
-            editor.redo()
-            XCTAssertEqual(editor.content, edited, "\(span)")
-
-            var value = SendableRopeBuffer("a🎉b")
-            try value.delete(in: span)
-            value.undo()
-            XCTAssertEqual(value.content, "a🎉b", "\(span)")
-
-            let foundation = Undoable(RopeBuffer("a🎉b"))
-            try foundation.delete(in: span)
-            foundation.undo()
-            XCTAssertEqual(foundation.content, "a🎉b", "\(span)")
-        }
     }
 }
 
@@ -301,6 +280,11 @@ extension EditorResilienceTests {
             for end in start...original.utf16.count {
                 let span = NSRange(location: start, length: end - start)
                 let editor = TransferableUndoable(RopeBuffer(original))
+                if [2, 5, 7, 13].contains(start) || [2, 5, 7, 13].contains(end) {
+                    XCTAssertThrowsError(try editor.replace(range: span, with: "X"))
+                    XCTAssertFalse(editor.canUndo)
+                    continue
+                }
                 try editor.replace(range: span, with: "X")
                 let edited = editor.content
                 editor.undo()

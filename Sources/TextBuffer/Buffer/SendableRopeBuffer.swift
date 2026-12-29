@@ -89,20 +89,14 @@ public struct SendableRopeBuffer: TextBuffer, TextAnalysisCapable, Sendable {
     }
 
     public mutating func insert(_ content: String, at location: Int) throws(BufferAccessFailure) {
-        guard contains(range: NSRange(location: location, length: 0)) else {
-            throw BufferAccessFailure.outOfRange(
-                location: location,
-                available: self.range
-            )
-        }
-
+        try rope.validateEdit(NSRange(location: location, length: 0))
         let needsAutoGroup = !log.isGrouping
         if needsAutoGroup {
             log.beginUndoGroup(selectionBefore: selectedRange)
         }
 
-        let actual = rope.insertReportingLocation(content, at: location)
-        log.record(BufferOperation(kind: .insert(content: content, at: actual)))
+        rope.insert(content, at: location)
+        log.record(BufferOperation(kind: .insert(content: content, at: location)))
 
         self.selectedRange = self.selectedRange
             .shifted(by: location <= self.selectedRange.location ? content.utf16.count : 0)
@@ -113,22 +107,15 @@ public struct SendableRopeBuffer: TextBuffer, TextAnalysisCapable, Sendable {
     }
 
     public mutating func delete(in deletedRange: NSRange) throws(BufferAccessFailure) {
-        guard contains(range: deletedRange) else {
-            throw BufferAccessFailure.outOfRange(
-                requested: deletedRange,
-                available: self.range
-            )
-        }
-
+        try rope.validateEdit(deletedRange)
         let needsAutoGroup = !log.isGrouping
         if needsAutoGroup {
             log.beginUndoGroup(selectionBefore: selectedRange)
         }
 
-        let replay = ReplaySpan(deletedRange, rope: rope, replacing: false)
-        let oldContent = rope.content(in: replay.range)
+        let oldContent = rope.content(in: deletedRange)
         rope.delete(in: deletedRange.location ..< deletedRange.endLocation)
-        log.record(BufferOperation(kind: .delete(range: replay.range, deletedContent: oldContent)))
+        log.record(BufferOperation(kind: .delete(range: deletedRange, deletedContent: oldContent)))
 
         self.selectedRange.subtract(deletedRange)
 
@@ -138,22 +125,15 @@ public struct SendableRopeBuffer: TextBuffer, TextAnalysisCapable, Sendable {
     }
 
     public mutating func replace(range replacementRange: NSRange, with content: String) throws(BufferAccessFailure) {
-        guard contains(range: replacementRange) else {
-            throw BufferAccessFailure.outOfRange(
-                requested: replacementRange,
-                available: self.range
-            )
-        }
-
+        try rope.validateEdit(replacementRange)
         let needsAutoGroup = !log.isGrouping
         if needsAutoGroup {
             log.beginUndoGroup(selectionBefore: selectedRange)
         }
 
-        let replay = ReplaySpan(replacementRange, rope: rope, replacing: true)
-        let oldContent = rope.content(in: replay.range)
+        let oldContent = rope.content(in: replacementRange)
         rope.replace(range: replacementRange.location ..< replacementRange.endLocation, with: content)
-        log.record(BufferOperation(kind: .replace(range: replay.range, oldContent: oldContent, newContent: replay.retainedPrefix + content)))
+        log.record(BufferOperation(kind: .replace(range: replacementRange, oldContent: oldContent, newContent: content)))
 
         self.selectedRange = self.selectedRange
             .subtracting(replacementRange)
@@ -165,12 +145,7 @@ public struct SendableRopeBuffer: TextBuffer, TextAnalysisCapable, Sendable {
     }
 
     public mutating func modifying<T>(affectedRange: NSRange, _ block: () -> T) throws(BufferAccessFailure) -> T {
-        guard contains(range: affectedRange) else {
-            throw BufferAccessFailure.outOfRange(
-                requested: affectedRange,
-                available: self.range
-            )
-        }
+        try rope.validateEdit(affectedRange)
         return block()
     }
 }

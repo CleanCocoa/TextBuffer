@@ -952,3 +952,11 @@ Detailed research is preserved in companion files:
 | 1.1 | 2026-03-11 | Solution Architect | Extracted ADR-001 through ADR-009; trimmed Sections 8–9 and appendices to cross-references |
 | 1.2 | 2026-03-11 | Solution Architect | Extracted §7.2–7.4 task breakdown to TASKS.md; added reading guide |
 | 1.3 | 2026-03-11 | Solution Architect | Clarified PuppetUndoManager example scope; fixed task execution reference to TASKS.md |
+
+## Character editing (ADR-015)
+
+Throwing buffer mutations SHALL reject endpoints inside surrogate pairs before changing text, selection or history. In-memory character commands SHALL move and edit whole Swift Characters, reject partial selections for editing and restore exact text and selection through undo and redo.
+
+#### Scenario: Skin tone picker
+- **WHEN** replacing 👍🏽 at offset zero with 👍🏻
+- **THEN** the complete emoji is replaced and the caret is at UTF-16 offset four

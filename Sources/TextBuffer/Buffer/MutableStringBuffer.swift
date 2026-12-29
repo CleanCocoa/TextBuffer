@@ -72,13 +72,7 @@ public final class MutableStringBuffer: Buffer, TextAnalysisCapable {
 
     @inlinable
     public func insert(_ content: String, at location: Int) throws(BufferAccessFailure) {
-        guard contains(range: NSRange(location: location, length: 0)) else {
-            throw BufferAccessFailure.outOfRange(
-                location: location,
-                available: self.range
-            )
-        }
-
+        try storage.validateEdit(NSRange(location: location, length: 0))
         self.storage.insert(content, at: location)
 
         self.selectedRange = self.selectedRange
@@ -87,26 +81,14 @@ public final class MutableStringBuffer: Buffer, TextAnalysisCapable {
 
     @inlinable
     public func delete(in deletedRange: NSRange) throws(BufferAccessFailure) {
-        guard contains(range: deletedRange) else {
-            throw BufferAccessFailure.outOfRange(
-                requested: deletedRange,
-                available: self.range
-            )
-        }
-
+        try storage.validateEdit(deletedRange)
         self.storage.deleteCharacters(in: deletedRange)
         self.selectedRange.subtract(deletedRange)
     }
 
     @inlinable
     public func replace(range replacementRange: NSRange, with content: String) throws(BufferAccessFailure) {
-        guard contains(range: replacementRange) else {
-            throw BufferAccessFailure.outOfRange(
-                requested: replacementRange,
-                available: self.range
-            )
-        }
-
+        try storage.validateEdit(replacementRange)
         self.storage.replaceCharacters(in: replacementRange, with: content)
 
         self.selectedRange = self.selectedRange
@@ -116,13 +98,7 @@ public final class MutableStringBuffer: Buffer, TextAnalysisCapable {
 
     @inlinable
     public func modifying<T>(affectedRange: NSRange, _ block: () -> T) throws(BufferAccessFailure) -> T {
-        guard contains(range: affectedRange) else {
-            throw BufferAccessFailure.outOfRange(
-                requested: affectedRange,
-                available: self.range
-            )
-        }
-
+        try storage.validateEdit(affectedRange)
         return block()
     }
 

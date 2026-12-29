@@ -1329,3 +1329,20 @@ private final class ForwardingDelegate: NSObject, NSTextViewDelegate {
     }
 }
 #endif
+
+#if os(macOS)
+@Test @MainActor
+func malformedStagingOnlyDiscardsHistoryOnCommit() {
+    let (view, bridge) = makeBridgedTextView("🎉")
+    type("a", replacing: NSRange(location: 2, length: 0), in: view, forwardingTo: bridge)
+    bridge.shouldChangeText(in: NSRange(location: 1, length: 0), replacementString: "x")
+    #expect(bridge.log.canUndo)
+    bridge.shouldChangeText(in: .notFound, replacementString: nil)
+    bridge.textDidChange()
+    #expect(bridge.log.canUndo)
+    bridge.shouldChangeText(in: NSRange(location: 1, length: 0), replacementString: "x")
+    view.string = "x"
+    bridge.textDidChange()
+    #expect(!bridge.log.canUndo)
+}
+#endif

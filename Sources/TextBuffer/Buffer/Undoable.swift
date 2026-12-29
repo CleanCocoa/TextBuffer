@@ -48,7 +48,7 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
     public typealias Range = NSRange
     public typealias Content = Base.Content
 
-    private let base: Base
+    let base: Base
 
     public var content: Base.Content { base.content }
     public var range: Base.Range { base.range }
@@ -144,18 +144,18 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
     }
 
     public func delete(in deletedRange: Base.Range) throws(BufferAccessFailure) {
+        try base.validateBeforeCapture(deletedRange)
         guard let undoManager
         else { preconditionFailure("Undoable buffer used without UndoManager") }
 
-        let replay = ReplaySpan(deletedRange, on: base, replacing: false)
-        let oldContent = try base.contentForUndo(in: replay.range)
+        let oldContent = try base.contentForUndo(in: deletedRange)
         let oldSelection = self.isRestoringSelection ? base.selectedRange : nil
 
         try base.delete(in: deletedRange)
 
         undoManager.beginUndoGrouping()
         undoManager.registerUndo(withTarget: self) { undoableBuffer in
-            try? undoableBuffer.insert(oldContent, at: replay.range.location)
+            try? undoableBuffer.insert(oldContent, at: deletedRange.location)
             if let oldSelection {
                 undoableBuffer.withSelectionRestoration(true) {
                     undoableBuffer.select(oldSelection)
@@ -166,16 +166,16 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
     }
 
     public func replace(range replacementRange: Base.Range, with content: Base.Content) throws(BufferAccessFailure) {
+        try base.validateBeforeCapture(replacementRange)
         guard let undoManager
         else { preconditionFailure("Undoable buffer used without UndoManager") }
 
-        let replay = ReplaySpan(replacementRange, on: base, replacing: true)
-        let oldContent = try base.contentForUndo(in: replay.range)
+        let oldContent = try base.contentForUndo(in: replacementRange)
         let oldSelection = self.isRestoringSelection ? base.selectedRange : nil
 
         try base.replace(range: replacementRange, with: content)
 
-        let newRange = NSRange(location: replay.range.location, length: replay.retainedPrefix.utf16.count + content.length)
+        let newRange = NSRange(location: replacementRange.location, length: content.length)
         undoManager.beginUndoGrouping()
         undoManager.registerUndo(withTarget: self) { undoableBuffer in
             try? undoableBuffer.replace(range: newRange, with: oldContent)
@@ -189,14 +189,15 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
     }
 
     public func insert(_ content: Base.Content, at location: Base.Location) throws(BufferAccessFailure) {
+        try base.validateBeforeCapture(NSRange(location: location, length: 0))
         guard let undoManager
         else { preconditionFailure("Undoable buffer used without UndoManager") }
 
         let oldSelection = self.isRestoringSelection ? base.selectedRange : nil
 
-        let actual = try base.insertForUndo(content, at: location)
+        try base.insert(content, at: location)
 
-        let newRange = NSRange(location: actual, length: content.length)
+        let newRange = NSRange(location: location, length: content.length)
         undoManager.beginUndoGrouping()
         undoManager.registerUndo(withTarget: self) { undoableBuffer in
             try? undoableBuffer.delete(in: newRange)
@@ -215,6 +216,7 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
     ///
     /// - Throws: ``BufferAccessFailure`` if changes to `affectedRange` are not permitted.
     public func modifying<T>(affectedRange: NSRange, _ block: () -> T) throws(BufferAccessFailure) -> T {
+        try base.validateBeforeCapture(affectedRange)
         guard let undoManager else {
             assertionFailure("Undoable buffer used without UndoManager")
             return try base.modifying(affectedRange: affectedRange, block)
@@ -289,14 +291,6 @@ extension Undoable {
 }
 
 extension Buffer where Range == NSRange {
-    func insertForUndo(_ value: Content, at location: Int) throws(BufferAccessFailure) -> Int {
-        if let buffer = self as? RopeBuffer, let text = value as? String {
-            return try buffer.insertReportingLocation(text, at: location)
-        }
-        try insert(value, at: location)
-        return location
-    }
-
     /// Public reads expand to composed sequences. Replay must insert only
     /// what was removed, even for an edit of one combining mark.
     func contentForUndo(in span: NSRange) throws(BufferAccessFailure) -> Content {

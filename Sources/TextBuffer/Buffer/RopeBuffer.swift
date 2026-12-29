@@ -74,47 +74,23 @@ public final class RopeBuffer: Buffer, TextAnalysisCapable {
 
     @inlinable
     public func insert(_ content: String, at location: Int) throws(BufferAccessFailure) {
-        _ = try insertReportingLocation(content, at: location)
-    }
-
-    @usableFromInline
-    internal func insertReportingLocation(_ content: String, at location: Int) throws(BufferAccessFailure) -> Int {
-        guard contains(range: NSRange(location: location, length: 0)) else {
-            throw BufferAccessFailure.outOfRange(
-                location: location,
-                available: self.range
-            )
-        }
-
-        let actual = rope.insertReportingLocation(content, at: location)
+        try rope.validateEdit(NSRange(location: location, length: 0))
+        rope.insert(content, at: location)
 
         self.selectedRange = self.selectedRange
             .shifted(by: location <= self.selectedRange.location ? content.utf16.count : 0)
-        return actual
     }
 
     @inlinable
     public func delete(in deletedRange: NSRange) throws(BufferAccessFailure) {
-        guard contains(range: deletedRange) else {
-            throw BufferAccessFailure.outOfRange(
-                requested: deletedRange,
-                available: self.range
-            )
-        }
-
+        try rope.validateEdit(deletedRange)
         rope.delete(in: deletedRange.location ..< deletedRange.endLocation)
         self.selectedRange.subtract(deletedRange)
     }
 
     @inlinable
     public func replace(range replacementRange: NSRange, with content: String) throws(BufferAccessFailure) {
-        guard contains(range: replacementRange) else {
-            throw BufferAccessFailure.outOfRange(
-                requested: replacementRange,
-                available: self.range
-            )
-        }
-
+        try rope.validateEdit(replacementRange)
         rope.replace(range: replacementRange.location ..< replacementRange.endLocation, with: content)
 
         self.selectedRange = self.selectedRange
@@ -124,13 +100,7 @@ public final class RopeBuffer: Buffer, TextAnalysisCapable {
 
     @inlinable
     public func modifying<T>(affectedRange: NSRange, _ block: () -> T) throws(BufferAccessFailure) -> T {
-        guard contains(range: affectedRange) else {
-            throw BufferAccessFailure.outOfRange(
-                requested: affectedRange,
-                available: self.range
-            )
-        }
-
+        try rope.validateEdit(affectedRange)
         return block()
     }
 

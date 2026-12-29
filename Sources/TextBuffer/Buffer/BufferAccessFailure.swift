@@ -1,5 +1,7 @@
 //  Copyright © 2024 Christian Tietze. All rights reserved. Distributed under the MIT License.
 
+import Foundation
+
 /// Error thrown by ``Buffer`` operations when access would be out of range or a modification is forbidden.
 public struct BufferAccessFailure: Error, Sendable {
     public let label: String
@@ -75,5 +77,11 @@ extension BufferAccessFailure: CustomDebugStringConvertible {
             (context ?? ""),
             // Do not include underlyingError here: we expect an error to be wrapped via `wrap(_:)`, which includes the wrapped errors description in `context`.
         ].filter(\.isEmpty.inverted).joined(separator: "\n")
+    }
+}
+
+extension BufferAccessFailure {
+    static func invalidBoundary(_ unit: String, in range: NSRange) -> Self {
+        Self(label: "range splits a " + unit, context: String(describing: range))
     }
 }

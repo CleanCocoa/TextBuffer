@@ -54,6 +54,26 @@ dependencies: [
 - **`OperationLog`** — value-type undo history that records `BufferOperation`s grouped into `UndoGroup`s. Inspectable via `log.history`.
 
 
+## Editing whole characters in memory
+
+Use `CharacterEditing` for logical movement, backspace, forward deletion and replacement. All offsets are UTF-16. Each command treats a Swift `Character` as one unit, including a flag, a decomposed accent or CRLF.
+
+```swift
+var editor = SendableRopeBuffer("👍🏽!")
+try editor.replaceCharacter(at: 0, with: "👍🏻")
+assert(editor.insertionLocation == 4)
+try editor.deleteBackward()
+assert(editor.content == "!")
+editor.undo()
+assert(editor.content == "👍🏻!")
+```
+
+`moveBackward()` and `moveForward()` collapse a selection toward the indicated edge. `characterRange(before:)` and `characterRange(after:)` return the adjacent UTF-16 ranges, or nil at the corresponding document edge. `characterRange(at:)` finds the character containing a code unit.
+
+An edit with a partial character selected throws. To include the entire character deliberately, assign `editor.selectedRange = try editor.expandingToCharacterBoundaries(editor.selectedRange)` before calling `replaceSelection(with:)`. Primitive edits can address individual scalars. Both levels reject endpoints between surrogate halves.
+
+Choose `RopeBuffer` or `SendableRopeBuffer` for large documents. Rope queries visit the relevant leaf. Editing regional indicators may require regrouping the remaining run. `MutableStringBuffer` searches outward to known breaks. With no suitable break it can copy the entire string. Use one undo owner per buffer. AppKit owns native commands, visual navigation and marked text in a text view.
+
 ## Undo
 
 TextBuffer provides two undo wrappers:
