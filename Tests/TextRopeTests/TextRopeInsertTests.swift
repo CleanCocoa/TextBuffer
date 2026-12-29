@@ -484,3 +484,26 @@ extension TextRopeInsertTests {
         XCTAssertEqual(raw.content, "🇩🇪x" + tail)
     }
 }
+
+extension TextRopeInsertTests {
+    func testRegionalIndicatorInvariantsAfterEveryEdit() {
+        var seed: UInt64 = 20261229
+        func pick(_ n: Int) -> Int {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Int(seed >> 32) % n
+        }
+        var model = String(repeating: "🇩🇪", count: 4096)
+        var rope = TextRope(model)
+        for step in 0..<120 {
+            let scalars = model.unicodeScalars
+            let i = scalars.index(scalars.startIndex, offsetBy: pick(scalars.count))
+            let j = pick(2) == 0 ? i : scalars.index(after: i)
+            let value = ["🇦", "", "x", "🇩🇪", "\u{301}"][pick(5)]
+            rope.replace(range: i.utf16Offset(in: model)..<j.utf16Offset(in: model), with: value)
+            model.unicodeScalars.replaceSubrange(i..<j, with: value.unicodeScalars)
+            let context = "seed 20261229, step \(step)"
+            XCTAssertTrue(rope.content.utf16.elementsEqual(model.utf16), context)
+            verifyTreeInvariants(rope, context: context)
+        }
+    }
+}
