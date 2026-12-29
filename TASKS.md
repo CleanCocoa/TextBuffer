@@ -235,14 +235,16 @@ Critical path: 010 → 011 → 013 → 014 → 015 → 017 → 018 → 019 → 0
 - [x] Add release benchmarks and seeded reference-model checks. See the December editor journal.
 - [ ] Keep live input-method commit and cancellation in the existing T2 IME end-to-end work. Native commands remain with AppKit.
 
-## Waits for Christian
+## Accepted 2026-12-29
 
-- [ ] **Character API before first publication.** Recommend adopting `UTF16Offset` with the lookup optimizations before publishing the new commands. Main at af84715 still accepts `Int`. The unmerged local branch `spike/typed-character-offsets` ends at 3695976. Read `git show 3695976:docs/spikes/typed-offsets/README.md`. The spike changes the protocol requirement, three queries, replacement conveniences and command enum. Callers use `.start`, `.utf16(4)`, `selection.utf16Start` or `.init(index, in: source)`. Primitive NSRange APIs stay unchanged. Adopting it later would break clients of the new API. This decision need not block tonight's testing.
+Restore the 0.12.0 subclass surface before release. Adopt explicit
+`UTF16Offset` and the spike's lookup optimizations for unpublished character
+commands. Keep primitive NSRange APIs unchanged. See ADR-015. Track delivery below.
 
 ## Follow-ups for the next lead
 
 - [ ] **Before release**, close DEF-029. The external subclass example compiled on 0.12.0 and failed on af84715. Preserve the word-search speedup without claiming a previously available subclass method name. Compile the fixture against both builds, check projected content and update the draft in CHANGELOG.md.
-- [ ] **If adopting offsets**, port the API and lookup changes from 86b6480, f5ece2a and 5675093 with their benchmark prerequisite dbddfad. Review the diff against current main, migrate any new callers and run the external compile probes, full tests and paired benchmarks. Update ADR-015, SPEC, OpenSpec and the release draft together. The original measurements remain on the spike branch and in `~/Coding/_proof-of-concepts/archive/2026-12-29-textbuffer-typed-offsets/`.
+- [ ] **Character offsets**, port the API and lookup changes from 86b6480, f5ece2a and 5675093 with their benchmark prerequisite dbddfad. Review the diff against current main, migrate any new callers and run the external compile probes, full tests and paired benchmarks. Update ADR-015, SPEC, OpenSpec and the release draft together. The original measurements remain on the spike branch and in `~/Coding/_proof-of-concepts/archive/2026-12-29-textbuffer-typed-offsets/`.
 - **Evidence.** Release medians over 42 samples per case at 10 KB, 1 MB and 50 MB. Rope lookup took 8.5–15.3% less time. Rope replacement varied from 0.6% faster to 0.6% slower. Mutable replacement took 15.6–18.2% less time. At 50 MB rope replacement went from 26.05 to 26.22 µs. The type alone had mixed results. Keep the lookup changes. Source indices require the same unmodified source and matching UTF-16 contents. Substring positions are relative to the slice. No stale-index protection or native rope cursor was established.
 - [ ] **Primitive performance.** The spike measured character commands. The separate [journal](docs/journal/2026-12-28-editor-performance-and-resilience.textbundle/text.markdown) records slower primitive rope typing after scalar and flag checks. Investigate sharing one descent for endpoint and indicator inspection. Retain the safety checks and compare against the journal controls.
 
