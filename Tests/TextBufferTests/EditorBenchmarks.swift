@@ -97,3 +97,47 @@ final class EditorBenchmarks: XCTestCase {
     }
 }
 #endif
+
+#if os(macOS)
+extension EditorBenchmarks {
+    @MainActor
+    func testCharacterEditing() throws {
+        guard ProcessInfo.processInfo.environment["EDITOR_BENCH"] != nil else { return }
+        for size in [10_000, 1_000_000, 50_000_000] {
+            let text = String(repeating: "abc👍🏽e\u{301}\r\n", count: size / 32 * 2)
+            let middle = text.utf16.count / 2
+            let rope = RopeBuffer(text)
+            let mutable = MutableStringBuffer(text)
+            for round in 1...5 {
+                for buffer in [rope as any CharacterEditing, mutable as any CharacterEditing] {
+                    var editor = buffer
+                    let count = size == 50_000_000 && buffer is MutableStringBuffer ? 2 : 32
+                    for action in ["query", "move", "edit"] {
+                        editor.insertionLocation = middle + 3
+                        var check = 0
+                        let start = DispatchTime.now().uptimeNanoseconds
+                        for _ in 0..<count {
+                            switch action {
+                            case "query":
+                                check += try editor.characterRange(at: middle + 4)?.length ?? 0
+                            case "move":
+                                try editor.moveForward()
+                                try editor.moveBackward()
+                                check += editor.insertionLocation - middle
+                            default:
+                                try editor.replaceSelection(with: "x")
+                                try editor.deleteBackward()
+                                check += editor.insertionLocation - middle
+                            }
+                        }
+                        let ns = DispatchTime.now().uptimeNanoseconds - start
+                        XCTAssertEqual(check, count * (action == "query" ? 4 : 3))
+                        let row = "CHAR,\(round),\(type(of: buffer)),\(size),\(action),\(Double(ns) / Double(count))\n"
+                        FileHandle.standardOutput.write(Data(row.utf8))
+                    }
+                }
+            }
+        }
+    }
+}
+#endif
