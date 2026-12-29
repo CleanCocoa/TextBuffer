@@ -44,11 +44,24 @@ extension CharacterEditing {
 
 private func swiftCharacterRange(in text: String, at offset: Int, origin: Int = 0) -> NSRange? {
     guard offset < text.utf16.count else { return nil }
-    var cursor = String.Index(utf16Offset: offset, in: text)
-    while String.Index(cursor, within: text) == nil {
-        cursor = text.utf16.index(before: cursor)
+    var index = String.Index(utf16Offset: offset, in: text)
+    for distance in 0...min(3, offset) {
+        if distance > 0 { index = text.utf16.index(before: index) }
+        if let cursor = String.Index(index, within: text) {
+            return NSRange(location: origin + offset - distance, length: text[cursor].utf16.count)
+        }
     }
-    return NSRange(location: origin + cursor.utf16Offset(in: text), length: text[cursor].utf16.count)
+    // A long cluster can make a boundary probe at each preceding unit
+    // quadratic. Segment the bounded window once for interior positions.
+    var start = 0
+    for character in text {
+        let length = character.utf16.count
+        if start + length > offset {
+            return NSRange(location: origin + start, length: length)
+        }
+        start += length
+    }
+    return nil
 }
 
 extension MutableStringBuffer: CharacterEditingStorage {
@@ -56,7 +69,23 @@ extension MutableStringBuffer: CharacterEditingStorage {
         guard location >= 0, location <= range.length else {
             throw .outOfRange(location: location, available: range)
         }
-        return swiftCharacterRange(in: content, at: location)
+        let n = storage.length
+        guard location < n else { return nil }
+        // Two adjacent printable ASCII scalars always break. So do the
+        // positions after LF and before CR. Never cut a CRLF or guess a
+        // maximum cluster width. Uninterrupted runs can reach either end.
+        func breaks(at i: Int) -> Bool {
+            let left = storage.character(at: i - 1)
+            let right = storage.character(at: i)
+            return left == 10 || right == 13 ||
+                ((32...126).contains(left) && (32...126).contains(right))
+        }
+        var start = location
+        var end = location + 1
+        while start > 0 && !breaks(at: start) { start -= 1 }
+        while end < n && !breaks(at: end) { end += 1 }
+        let window = storage.substring(with: NSRange(location: start, length: end - start))
+        return swiftCharacterRange(in: window, at: location - start, origin: start)
     }
 
     public func expandingToCharacterBoundaries(_ span: NSRange) throws(BufferAccessFailure) -> NSRange {

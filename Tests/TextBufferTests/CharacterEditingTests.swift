@@ -124,3 +124,23 @@ extension CharacterEditingTests {
         XCTAssertEqual(b.insertionLocation, 4)
     }
 }
+
+extension CharacterEditingTests {
+    func testEveryCodeUnitAgainstWholeString() throws {
+        for text in ["ab\r\ncd👍🏽e\u{301}👨‍👩‍👧‍👦ab", "a\u{600}a\u{301}bc\n🇦🇧🇨a\r\nb",
+                     "ab" + String(repeating: "🇩🇪", count: 300) + "ab",
+                     "ab" + String(repeating: "\u{301}", count: 1100) + "xy"] {
+            let buffer = MutableStringBuffer(text)
+            let rope = RopeBuffer(text)
+            var start = 0
+            for character in text {
+                let expected = NSRange(location: start, length: character.utf16.count)
+                for i in start..<expected.endLocation {
+                    XCTAssertEqual(try buffer.characterRange(at: i), expected)
+                    XCTAssertEqual(try rope.characterRange(at: i), expected)
+                }
+                start = expected.endLocation
+            }
+        }
+    }
+}
