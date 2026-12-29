@@ -4,9 +4,10 @@ import TextBuffer
 
 /// Drive a text view whose delegate refuses edits, starts others inside its callbacks, composes
 /// marked text, and undoes at any moment. The recorded history must always fit the text and lead
-/// only to texts the view has shown. It may be discarded only when characters changed in several
-/// ranges or while text was marked, or when a callback replayed or interfered with a replay. Until then it must lead back to the initial text, and undo and redo
-/// must produce the text and selection it predicts.
+/// only to texts the view has shown. It may be discarded only when characters changed
+/// unannounced, in several ranges or while text was marked, or when a callback replayed or
+/// interfered with a replay. Until then it must lead back to the initial text, and undo and redo
+/// must produce the text and selection it predicts. A snapshot always shows the text of the view.
 /// Any bytes form a valid script. The same bytes always replay the same steps.
 @MainActor
 public func textViewHistory(_ input: [UInt8]) throws {
@@ -26,6 +27,9 @@ public func textViewHistory(_ input: [UInt8]) throws {
         if host.mayDiscard { isComplete = false }
         if host.view.hasMarkedText() { continue }
         let current = host.bridge.sendableSnapshot()
+        guard current.content.utf16.elementsEqual(host.view.string.utf16), !isComplete || current.log == host.bridge.log else {
+            throw fail("snapshot shows \(current.content.debugDescription) and history \(current.log.history.map(\.operations))")
+        }
         for undo in [false, true] {
             var text = Array(current.content.utf16)
             let groups = undo
@@ -65,7 +69,7 @@ private final class Host: NSObject, NSTextViewDelegate {
     let bridge: NSTextViewOperationLogBridge
     private(set) var shown: Set<[UInt16]> = []
     private(set) var trace: [String] = []
-    static let initial = "abcd"
+    static let initial = "a😀😁d"
     var mayDiscard = false
     var didUndo = false
     private(set) var replayMismatch: String?
@@ -103,9 +107,11 @@ private final class Host: NSObject, NSTextViewDelegate {
             _ = step(depth: depth)
             depth -= 1
         }
-        // AppKit raises an exception when a nested step made its range invalid and the edit goes on.
-        let length = view.string.utf16.count
-        let accepted = decision != 0 && decision != 1 && ranges.allSatisfy { $0.rangeValue.upperBound <= length }
+        // A nested step can make the range invalid. AppKit would raise an exception or split an emoji.
+        let offsets = Set(view.string.unicodeScalars.reduce(into: [0]) { $0.append($0.last! + $1.utf16.count) })
+        let accepted = decision != 0 && decision != 1 && ranges.allSatisfy {
+            offsets.contains($0.rangeValue.location) && offsets.contains($0.rangeValue.upperBound)
+        }
         if !accepted || decision == 2 { interfered = true }
         trace.append(accepted ? "accept" : "refuse")
         return accepted
@@ -137,11 +143,13 @@ private final class Host: NSObject, NSTextViewDelegate {
     @discardableResult
     func step(depth: Int) -> String {
         let length = view.string.utf16.count
-        let start = pick(length + 1)
-        let range = NSRange(location: start, length: pick(min(3, length - start) + 1))
-        let text = ["", "x", "yy", "に", "c"][pick(5)]
-        let kind = pick(12)
-        let name = ["insert", "insert", "program", "compose", "commit", "cancel", "unmark", "color", "undo", "redo", "ranges", "break"][kind]
+        let offsets = view.string.unicodeScalars.reduce(into: [0]) { $0.append($0.last! + $1.utf16.count) }
+        let first = pick(offsets.count)
+        let last = first + pick(min(3, offsets.count - 1 - first) + 1)
+        let range = NSRange(offsets[first]..<offsets[last])
+        let text = ["", "x", "yy", "に", "😀", "😁😀"][pick(6)]
+        let kind = pick(13)
+        let name = ["insert", "insert", "program", "compose", "commit", "cancel", "unmark", "color", "undo", "redo", "ranges", "break", "unannounced"][kind]
         trace.append("\(String(repeating: ">", count: depth))\(name) \(range) \(text.debugDescription)")
         switch kind {
         case 0, 1:
@@ -169,14 +177,17 @@ private final class Host: NSObject, NSTextViewDelegate {
         case 8: replay(undo: true)
         case 9: replay(undo: false)
         case 10:
-            guard length >= 4 else { break }
-            let ranges = [NSRange(location: 0, length: 1), NSRange(location: 2, length: 1)]
+            guard offsets.count > 3 else { break }
+            let ranges = [NSRange(offsets[0]..<offsets[1]), NSRange(offsets[2]..<offsets[3])]
             guard view.shouldChangeText(inRanges: ranges.map { NSValue(range: $0) }, replacementStrings: ["Q", "R"]) else { break }
             mayDiscard = true
             view.textStorage!.replaceCharacters(in: ranges[1], with: "R")
             view.textStorage!.replaceCharacters(in: ranges[0], with: "Q")
             view.didChangeText()
-        default: bridge.breakUndoCoalescing()
+        case 11: bridge.breakUndoCoalescing()
+        default:
+            mayDiscard = true
+            view.textStorage!.replaceCharacters(in: range, with: text)
         }
         return trace.last!
     }

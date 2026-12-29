@@ -25,10 +25,12 @@ Forwarding stays necessary. It separates edits the user can undo from changes by
 - What is recorded always fits the text, whichever order callbacks take and however an edit is applied: in steps, inside an editing group, or beside highlighting.
 - The bridge needs memory for a second copy of the text as UTF-8 and time to create it. An edit costs a comparison of the reported range, usually one paragraph. In a debug build with 10 MB of text that was 0.07 ms per keystroke. `sendableSnapshot()` shares the copy instead of reading the view.
 - Hosts that change characters without forwarding lose the history at once. Before, it stayed and no longer fitted the text. This includes the mutating methods of `NSTextViewBuffer`, a second view on the same storage, and a storage delegate that changes characters.
-- An edit made inside the callback of another accepted edit keeps its own undo step.
+- An edit made inside the callback of another accepted edit is recorded like any other. Both can be undone.
 - Undo and redo do nothing during a composition.
 - An exchanged text storage keeps the history only if its text is equal.
-- `TextRope` holds U+FFFD for half a surrogate pair. Deleting such a half from the view and undoing puts U+FFFD there.
+- `TextRope` holds U+FFFD for half a surrogate pair. Deleting such a half from the view and undoing puts U+FFFD there. A pair inserted as two halves discards the history at the second one.
+- `log` can be read at any time. It is empty when the text changed in a way no forwarded edit explains.
+- An unannounced change that happens to equal an edit refused earlier becomes an undo step.
 
 ## Alternatives
 

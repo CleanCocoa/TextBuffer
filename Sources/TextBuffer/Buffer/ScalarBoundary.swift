@@ -6,7 +6,7 @@ extension NSRange {
         let available = NSRange(location: 0, length: count)
         guard available.contains(self) else { throw .outOfRange(requested: self, available: available) }
         func splitsScalar(_ i: Int) -> Bool {
-            i > 0 && i < count && UTF16.isTrailSurrogate(unit(i))
+            i > 0 && i < count && UTF16.isTrailSurrogate(unit(i)) && UTF16.isLeadSurrogate(unit(i - 1))
         }
         if splitsScalar(location) || (length > 0 && splitsScalar(endLocation)) {
             throw .invalidBoundary("Unicode scalar", in: self)

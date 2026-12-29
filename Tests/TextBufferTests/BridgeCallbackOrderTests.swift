@@ -371,6 +371,70 @@ private final class Host: NSObject, NSTextViewDelegate {
         #expect(host.view.string.utf16.count == 6)
     }
 
+    @Test(arguments: ["😀😁 text", "one 😀😁 two", "🇩🇪🇫🇷", "😁😀😁😀"])
+    func `a snapshot after unannounced edits shows the text of the view`(text: String) {
+        let count = text.unicodeScalars.count
+        for removed in 0..<count {
+            let host = Host(text)
+            let scalar = text.unicodeScalars.index(text.unicodeScalars.startIndex, offsetBy: removed)
+            let range = NSRange(scalar..<text.unicodeScalars.index(after: scalar), in: text)
+            host.view.textStorage!.deleteCharacters(in: range)
+            #expect(host.bridge.sendableSnapshot().content == host.view.string)
+            host.insert("xy", at: host.view.string.utf16.count)
+            #expect(host.bridge.sendableSnapshot().content == host.view.string)
+        }
+    }
+
+    @Test func `a refused range that now splits an emoji explains nothing`() {
+        let host = Host("abcd")
+        host.insert("S", at: 4)
+        host.duringNextEdit {
+            host.refuseNextEdit()
+            host.insert("", at: 1, replacing: 2)
+            host.insert("😀😁", at: 0, replacing: 4)
+            return true
+        }
+        host.insert("", at: 0, replacing: 2)
+        #expect(host.view.string == "😁S")
+        #expect(host.undone() == "😀😁S")
+        #expect(host.undone() == "abcdS")
+        #expect(host.undone() == "abcd")
+    }
+
+    @Test func `edits beside the second half of a surrogate pair can be undone`() {
+        let units: [UInt16] = [0x61, 0x62, 0xDF89, 0x63]
+        let host = Host(String(utf16CodeUnits: units, count: units.count))
+        host.insert("x", at: 2)
+        #expect(Array(host.undone().utf16).count == 4)
+        #expect((host.view.string as NSString).character(at: 2) == 0xDF89)
+        host.insert(String(utf16CodeUnits: [0xDF89], count: 1), at: 1)
+        #expect(host.view.string.utf16.count == 5)
+        host.bridge.undo()
+        #expect(host.view.string.utf16.count == 4)
+    }
+
+    @Test func `the log is empty as soon as it no longer fits the text`() {
+        let host = Host("hello world")
+        host.refuseNextEdit()
+        host.insert("", at: 0, replacing: 11)
+        host.insert("J", at: 0, replacing: 1)
+        host.view.string = "bye"
+        #expect(!host.bridge.log.canUndo)
+        #expect(!host.bridge.enableSystemUndoIntegration().canUndo)
+    }
+
+    @Test func `a snapshot before the selection moved has a valid caret`() throws {
+        let host = Host("abc😀😁")
+        let autosave = Autosave(bridge: host.bridge)
+        host.view.textStorage!.delegate = autosave
+        host.view.setSelectedRange(NSRange(location: 3, length: 0))
+        host.view.deleteBackward(nil)
+        var snapshot = try #require(autosave.saved.first)
+        #expect(snapshot.content == "ab😀😁")
+        try snapshot.insert("x")
+        #expect(snapshot.content == "abx😀😁")
+    }
+
     @Test func `a snapshot between two steps leaves the edit whole`() {
         let host = Host("hello")
         host.insert("!", at: 5)

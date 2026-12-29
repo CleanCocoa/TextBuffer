@@ -65,7 +65,17 @@ public final class NSTextViewOperationLogBridge {
     private let textView: NSTextView
 
     /// The mirrored undo history. A value type: copy it to snapshot or transfer undo state.
-    public private(set) var log: OperationLog
+    ///
+    /// An edit appears after ``textDidChange()``. Empty when the text changed in any way that no
+    /// forwarded edit explains.
+    public var log: OperationLog {
+        guard untouched != nil, composition == nil, !isReplaying, !textView.hasMarkedText(),
+              explainingForward() == nil, difference() != nil else { return recorded }
+        return OperationLog()
+    }
+
+    /// Fits ``text``.
+    private var recorded: OperationLog
 
     /// The text that ``log`` fits. The view is ahead of it while an edit waits to be recorded.
     private var text: TextRope
@@ -85,7 +95,7 @@ public final class NSTextViewOperationLogBridge {
         self.textView = textView
         var log = log
         log.breakCoalescing()
-        self.log = log
+        self.recorded = log
         self.text = TextRope(textView.string)
         self.replayBuffer = ReplayingNSTextViewBuffer(textView: textView)
         replayBuffer.confirm = { [weak self] in self?.confirmReplay(of: $0, with: $1) ?? false }
@@ -108,7 +118,7 @@ public final class NSTextViewOperationLogBridge {
         followTextStorage()
         if !textView.hasMarkedText() {
             if !isReinsertion(of: replacementString, at: affectedRange) { recordChanges() }
-            if replacementString == nil { log.breakCoalescing() }
+            if replacementString == nil { recorded.breakCoalescing() }
         } else if composition == nil {
             recordChanges()
         }
@@ -168,7 +178,7 @@ public final class NSTextViewOperationLogBridge {
         guard storageObserver.storage !== textView.textStorage else { return }
         storageObserver.storage = textView.textStorage
         let current = TextRope(textView.string)
-        if current != text { log = OperationLog() }
+        if current != text { recorded = OperationLog() }
         text = current
         forwards = []
         forgetChanges()
@@ -209,16 +219,22 @@ public final class NSTextViewOperationLogBridge {
             record(composition: composition)
             return
         }
-        for (index, forward) in forwards.enumerated().reversed() {
-            guard case .edit(let edit) = forward, explains(edit.range, with: edit.replacement) else { continue }
+        if let (index, edit) = explainingForward() {
             record(edit)
             // Edits announced earlier may still be waiting for this one's callbacks to return.
             forwards.remove(at: index)
             return
         }
         guard let change = difference() else { return }
-        log = OperationLog()
+        recorded = OperationLog()
         replaceText(in: change.range, with: change.replacement)
+    }
+
+    private func explainingForward() -> (index: Int, edit: Edit)? {
+        for (index, forward) in forwards.enumerated().reversed() {
+            if case .edit(let edit) = forward, explains(edit.range, with: edit.replacement) { return (index, edit) }
+        }
+        return nil
     }
 
     /// A cancelled composition restored the original text and records nothing. Any other is its
@@ -235,9 +251,9 @@ public final class NSTextViewOperationLogBridge {
             return
         }
         guard replaces(edit) else { return }
-        log.breakCoalescing()
+        recorded.breakCoalescing()
         record(edit)
-        log.breakCoalescing()
+        recorded.breakCoalescing()
     }
 
     private func replaces(_ edit: Edit) -> Bool {
@@ -254,11 +270,11 @@ public final class NSTextViewOperationLogBridge {
             kind = .replace(range: edit.range, oldContent: text.content(in: edit.range), newContent: edit.replacement)
         }
         // Another edit can have shortened the text since this one was announced.
-        let selectionBefore = edit.selectionBefore.clamped(to: text.utf16Count)
+        let selectionBefore = text.clamping(edit.selectionBefore)
         replaceText(in: edit.range, with: edit.replacement)
-        log.coalesce(
+        recorded.coalesce(
             BufferOperation(kind: kind), selectionBefore: selectionBefore,
-            selectionAfter: textView.selectedRange.clamped(to: text.utf16Count))
+            selectionAfter: text.clamping(textView.selectedRange))
     }
 
     private func forgetChanges() {
@@ -279,7 +295,8 @@ public final class NSTextViewOperationLogBridge {
     }
 
     private func isUnchanged(outside range: NSRange) -> Bool {
-        guard let untouched, range.upperBound <= text.utf16Count else { return false }
+        // The range of an old forward can split a surrogate pair by now.
+        guard let untouched, (try? text.validateEdit(range)) != nil else { return false }
         let growth = textView.nsMutableString.length - text.utf16Count
         guard range.length + growth >= 0 else { return false }
         let after = range.upperBound..<max(text.utf16Count - untouched.suffix, range.upperBound)
@@ -314,7 +331,8 @@ public final class NSTextViewOperationLogBridge {
         let string = textView.nsMutableString
         // One unit more on each side shows whether the change splits a surrogate pair.
         let start = max(0, min(untouched.prefix, text.utf16Count, string.length) - 1)
-        let suffix = max(0, min(untouched.suffix - 1, text.utf16Count - start, string.length - start))
+        var suffix = max(0, min(untouched.suffix - 1, text.utf16Count - start, string.length - start))
+        if suffix > 0, UTF16.isTrailSurrogate(string.character(at: string.length - suffix)) { suffix -= 1 }
         let old = text.utf16CodeUnits(in: start..<text.utf16Count - suffix)
         let new = string.utf16CodeUnits(in: start..<string.length - suffix)
         guard old != new else { return nil }
@@ -351,10 +369,17 @@ extension NSString {
     }
 }
 
-extension NSRange {
-    fileprivate func clamped(to length: Int) -> NSRange {
-        let start = min(location, length)
-        return NSRange(location: start, length: min(self.length, length - start))
+extension TextRope {
+    /// `range` moved back into the text and to the start of a Unicode scalar at both ends.
+    fileprivate func clamping(_ range: NSRange) -> NSRange {
+        func aligned(_ offset: Int) -> Int {
+            let offset = min(offset, utf16Count)
+            guard offset > 0, offset < utf16Count else { return offset }
+            let units = utf16CodeUnits(in: offset - 1..<offset + 1)
+            return UTF16.isLeadSurrogate(units[0]) && UTF16.isTrailSurrogate(units[1]) ? offset - 1 : offset
+        }
+        let start = aligned(range.location)
+        return NSRange(location: start, length: aligned(range.upperBound) - start)
     }
 }
 
@@ -388,7 +413,7 @@ extension NSTextViewOperationLogBridge {
     /// keystroke. The bridge cannot observe interaction breaks itself, so forward them from the
     /// host app: mouse-down in the view, cursor repositioning, focus changes.
     public func breakUndoCoalescing() {
-        log.breakCoalescing()
+        recorded.breakCoalescing()
     }
 }
 
@@ -418,13 +443,13 @@ extension NSTextViewOperationLogBridge {
         let isProcessing = storageObserver.storage?.editedMask.contains(.editedCharacters) == true
         if composition != nil, !isProcessing { recordChanges() }
         // The edit in progress can have further steps, and its selection is not final.
-        let waiting = (log, text, untouched, forwards, composition)
-        defer { (log, text, untouched, forwards, composition) = waiting }
+        let waiting = (recorded, text, untouched, forwards, composition)
+        defer { (recorded, text, untouched, forwards, composition) = waiting }
         recordChanges()
         var snapshot = SendableRopeBuffer()
         snapshot.rope = text
-        snapshot.selectedRange = textView.selectedRange.clamped(to: text.utf16Count)
-        snapshot.log = log
+        snapshot.selectedRange = text.clamping(textView.selectedRange)
+        snapshot.log = recorded
         return snapshot
     }
 }
@@ -464,12 +489,12 @@ extension NSTextViewOperationLogBridge {
         defer { isReplaying = false }
         replayBuffer.hasChangedText = false
         // Replay on a copy: mutating `log` directly would hold exclusive access on it while the view re-emits change callbacks, trapping any consumer that reads `log` from those callbacks.
-        var replayed = log
+        var replayed = recorded
         do {
             try body(&replayed, replayBuffer)
-            log = replayed
+            recorded = replayed
         } catch {
-            if replayBuffer.hasChangedText { log = OperationLog() }
+            if replayBuffer.hasChangedText { recorded = OperationLog() }
         }
         // Discards the history if a callback changed anything else.
         recordChanges()
