@@ -4,9 +4,8 @@ import TextBuffer
 
 /// Drive a text view whose delegate refuses edits, starts others inside its callbacks, composes
 /// marked text, and undoes at any moment. The recorded history must always fit the text and lead
-/// only to texts the view has shown. It may be discarded only when characters changed inside
-/// another edit's callback, in several ranges, or beside marked text, or when a callback
-/// interfered with a replay. Until then it must lead back to the initial text, and undo and redo
+/// only to texts the view has shown. It may be discarded only when characters changed in several
+/// ranges or while text was marked, or when a callback replayed or interfered with a replay. Until then it must lead back to the initial text, and undo and redo
 /// must produce the text and selection it predicts.
 /// Any bytes form a valid script. The same bytes always replay the same steps.
 @MainActor
@@ -91,7 +90,7 @@ private final class Host: NSObject, NSTextViewDelegate {
 
     @objc private func changed() {
         shown.insert(Array(view.string.utf16))
-        if depth > 0, view.textStorage!.editedMask.contains(.editedCharacters) { mayDiscard = true }
+        if depth > 0, view.hasMarkedText(), view.textStorage!.editedMask.contains(.editedCharacters) { mayDiscard = true }
     }
 
     func textView(_ view: NSTextView, shouldChangeTextInRanges ranges: [NSValue], replacementStrings: [String]?) -> Bool {

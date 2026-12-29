@@ -1358,9 +1358,10 @@ func nestedDelegateEdits() {
     view.insertText("b", replacementRange: start)
     bridge.textDidChange()
     #expect(view.string == "ba")
-    #expect(!bridge.log.canUndo)
-    bridge.undo()
-    #expect(view.string == "ba")
+    for expected in ["a", ""] {
+        bridge.undo()
+        #expect(view.string == expected)
+    }
 }
 
 @Test @MainActor
@@ -1398,13 +1399,13 @@ func nestedEditsWithInterveningCommand() {
     type("c", replacing: start, in: view, forwardingTo: bridge)
     view.insertText("a", replacementRange: start)
     bridge.textDidChange()
-    #expect(!bridge.log.canUndo)
     type("d", replacing: start, in: view, forwardingTo: bridge)
-    #expect(bridge.log.canUndo)
     view.insertText("b", replacementRange: start)
     bridge.textDidChange()
-    #expect(!bridge.log.canUndo)
-    bridge.undo()
     #expect(view.string == "bdac")
+    for expected in ["dac", "ac", "c", ""] {
+        bridge.undo()
+        #expect(view.string == expected)
+    }
 }
 #endif

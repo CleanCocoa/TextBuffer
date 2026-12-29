@@ -5,7 +5,7 @@
 ### Breaking changes since 0.12.0
 
 - **Text edits require Unicode scalar boundaries.** Inserting between surrogate halves, deleting one half or replacing a range that splits a pair now throws `BufferAccessFailure`. This includes empty ranges, selection-based insertion and the affected range of `modifying`. The built-in throwing buffers and undo wrappers reject the request before callbacks or changes to text, selection, undo or redo. Use ranges derived from the current text. In `a🎉`, delete the emoji with `NSRange(location: 1, length: 2)`. Neither one-unit half is valid. Scalar-aligned edits inside a grapheme remain available. Public composed reads and the raw nonthrowing `TextRope` API retain their separate contracts.
-- **`NSTextViewOperationLogBridge` discards its history when characters change without a forwarded edit.** This includes setting `string` on the view, the mutating methods of `NSTextViewBuffer`, edits inside `modifying(affectedRange:_:)`, and a second view on the same text storage. Before, the history silently stopped matching the text. To keep it, announce each edit with the view's `shouldChangeText(in:replacementString:)` and finish it with `didChangeText()`. The bridge now holds a copy of the text to compare against.
+- **`NSTextViewOperationLogBridge` discards its history when characters change without a forwarded edit.** This includes setting `string` on the view, the mutating methods of `NSTextViewBuffer`, edits inside `modifying(affectedRange:_:)`, a text storage exchanged for one with other text, and a second view on the same storage. Set the text before creating a bridge with a restored log. Before, the history silently stopped matching the text. To keep it, announce each edit with the view's `shouldChangeText(in:replacementString:)` and finish it with `didChangeText()`. The bridge now holds a copy of the text to compare against.
 
 ### Added
 
@@ -16,7 +16,7 @@
 
 - Undo preserves the exact removed UTF-16 text, including an isolated combining mark. Character commands restore the original and resulting selections on undo and redo. Rejected edits preserve redo, and completed edits in a throwing group remain undoable.
 - Overflowing ranges fail safely. Rope edits preserve flag pairing across leaves, including after Prepend. Splices repair ZWJ joins and large combining clusters across subtrees. Replacing the final trailing surrogate through raw `TextRope` no longer traps.
-- The AppKit history bridge records an edit only when it explains how the view's text changed. Refused edits no longer cost or corrupt history, however delegate callbacks nest. Undo and redo do nothing while text is being composed or the view is read-only, and a refused replay no longer traps. A composition over a selection is one undo step.
+- The AppKit history bridge records an edit only when it explains how the view's text changed. Refused edits no longer cost or corrupt history, however delegate callbacks nest. Undo and redo do nothing while text is being composed or the view is read-only, and a refused replay no longer traps. A composition over a selection is one undo step. Edits made inside the callbacks of another edit are undone separately instead of discarding the history. Replacing text with itself is no longer an undo step.
 
 ### Performance
 

@@ -70,10 +70,8 @@ public final class NSTextViewOperationLogBridge {
     /// The text that ``log`` fits. The view is ahead of it while an edit waits to be recorded.
     private var text: TextRope
     private var untouched: Untouched?
-    /// Announced edits. Refused ones stay until characters change.
+    /// Announced edits that did not happen yet. Refused ones never will, but nothing tells.
     private var forwards: [Forward] = []
-    /// How many of ``forwards`` were announced before the characters last changed.
-    private var overtakenForwards = 0
     private static let maxForwards = 32
     /// The edit that began the current composition. ``text`` stays as it was before.
     private var composition: Edit?
@@ -161,34 +159,30 @@ public final class NSTextViewOperationLogBridge {
     private func stage(_ forward: Forward) {
         // Forgetting an old one is safe: should it happen after all, nothing explains the change
         // and the history is discarded.
-        if forwards.count == Self.maxForwards {
-            forwards.removeFirst()
-            overtakenForwards = max(0, overtakenForwards - 1)
-        }
+        if forwards.count == Self.maxForwards { forwards.removeFirst() }
         forwards.append(forward)
     }
 
-    /// Hosts can exchange the text storage. The history belongs to the previous one.
+    /// Hosts can exchange the text storage. The history remains if the text does.
     private func followTextStorage() {
         guard storageObserver.storage !== textView.textStorage else { return }
         storageObserver.storage = textView.textStorage
-        text = TextRope(textView.string)
-        log = OperationLog()
+        let current = TextRope(textView.string)
+        if current != text { log = OperationLog() }
+        text = current
         forwards = []
-        overtakenForwards = 0
         forgetChanges()
     }
 
     private func textStorageDidEdit() {
         noteEditedRange()
         guard !isReplaying else { return }
-        overtakenForwards = forwards.count
         if textView.hasMarkedText(), composition == nil, case .edit(let edit) = forwards.last {
             composition = edit
         }
         // One step of a forwarded edit changes nothing outside of it. Do not wait for
         // `textDidChange()` with any other change, which may never be announced.
-        let canBeExplained = forwards.contains {
+        let canBeExplained = forwards.reversed().contains {
             if case .edit(let edit) = $0 { currentContent(replacing: edit.range) != nil } else { false }
         }
         if composition == nil, !canBeExplained { recordChanges() }
@@ -211,16 +205,18 @@ public final class NSTextViewOperationLogBridge {
             return
         }
         defer { forgetChanges() }
-        guard let change = difference() else { return }
         if let composition {
-            record(composition, change)
+            record(composition: composition)
             return
         }
-        for case .edit(let edit) in forwards.reversed() where explains(edit.range, with: edit.replacement) {
-            log.coalesce(edit.range, in: text, with: edit.replacement, selectionBefore: edit.selectionBefore, selectionAfter: textView.selectedRange)
-            replaceText(in: edit.range, with: edit.replacement)
+        for (index, forward) in forwards.enumerated().reversed() {
+            guard case .edit(let edit) = forward, explains(edit.range, with: edit.replacement) else { continue }
+            record(edit)
+            // Edits announced earlier may still be waiting for this one's callbacks to return.
+            forwards.remove(at: index)
             return
         }
+        guard let change = difference() else { return }
         log = OperationLog()
         replaceText(in: change.range, with: change.replacement)
     }
@@ -228,23 +224,46 @@ public final class NSTextViewOperationLogBridge {
     /// A cancelled composition restored the original text and records nothing. Any other is its
     /// own undo group, macOS per-clause style: it neither joins a preceding typing run nor opens
     /// one.
-    private func record(_ composition: Edit, _ change: (range: NSRange, replacement: String)) {
-        var edit = Edit(range: change.range, replacement: change.replacement, selectionBefore: composition.selectionBefore)
+    private func record(composition: Edit) {
+        var edit = composition
         if let composed = currentContent(replacing: composition.range) {
-            edit.range = composition.range
             edit.replacement = composed
+        } else if let change = difference() {
+            edit.range = change.range
+            edit.replacement = change.replacement
+        } else {
+            return
         }
+        guard replaces(edit) else { return }
         log.breakCoalescing()
-        log.coalesce(edit.range, in: text, with: edit.replacement, selectionBefore: edit.selectionBefore, selectionAfter: textView.selectedRange)
+        record(edit)
         log.breakCoalescing()
+    }
+
+    private func replaces(_ edit: Edit) -> Bool {
+        !text.utf16CodeUnits(in: edit.range.location..<edit.range.upperBound).elementsEqual(edit.replacement.utf16)
+    }
+
+    private func record(_ edit: Edit) {
+        guard replaces(edit) else { return }
+        let kind: BufferOperation.Kind
+        switch (edit.range.length, edit.replacement.isEmpty) {
+        case (0, _): kind = .insert(content: edit.replacement, at: edit.range.location)
+        case (_, true): kind = .delete(range: edit.range, deletedContent: text.content(in: edit.range))
+        case (_, false):
+            kind = .replace(range: edit.range, oldContent: text.content(in: edit.range), newContent: edit.replacement)
+        }
+        // Another edit can have shortened the text since this one was announced.
+        let selectionBefore = edit.selectionBefore.clamped(to: text.utf16Count)
         replaceText(in: edit.range, with: edit.replacement)
+        log.coalesce(
+            BufferOperation(kind: kind), selectionBefore: selectionBefore,
+            selectionAfter: textView.selectedRange.clamped(to: text.utf16Count))
     }
 
     private func forgetChanges() {
         untouched = nil
         composition = nil
-        forwards.removeFirst(overtakenForwards)
-        overtakenForwards = 0
     }
 
     private func replaceText(in range: NSRange, with replacement: String) {
@@ -253,27 +272,39 @@ public final class NSTextViewOperationLogBridge {
 
     /// Whether replacing `range` of ``text`` yields the text of the view.
     private func explains(_ range: NSRange, with replacement: String) -> Bool {
-        guard let untouched else { return false }
-        let string = textView.nsMutableString
-        guard range.upperBound <= text.utf16Count,
-              string.length - text.utf16Count == replacement.utf16.count - range.length else { return false }
-        let start = min(untouched.prefix, range.location)
-        let end = max(text.utf16Count - untouched.suffix, range.upperBound)
-        let before = text.utf16CodeUnits(in: start..<range.location)
-        let after = text.utf16CodeUnits(in: range.upperBound..<end)
-        let current = string.utf16CodeUnits(in: start..<end + string.length - text.utf16Count)
-        return current.starts(with: before)
-            && current.dropFirst(before.count).starts(with: replacement.utf16)
-            && current.suffix(after.count).elementsEqual(after)
+        isUnchanged(outside: range)
+            && replacement.utf16.count == range.length + textView.nsMutableString.length - text.utf16Count
+            && textView.nsMutableString.utf16CodeUnits(in: range.location..<range.location + replacement.utf16.count)
+                .elementsEqual(replacement.utf16)
+    }
+
+    private func isUnchanged(outside range: NSRange) -> Bool {
+        guard let untouched, range.upperBound <= text.utf16Count else { return false }
+        let growth = textView.nsMutableString.length - text.utf16Count
+        guard range.length + growth >= 0 else { return false }
+        let after = range.upperBound..<max(text.utf16Count - untouched.suffix, range.upperBound)
+        let before = min(untouched.prefix, range.location)..<range.location
+        return isEqual(after, shiftedBy: growth) && isEqual(before, shiftedBy: 0)
+    }
+
+    /// Compares in pieces, because most differences show at once and paragraphs can be long.
+    private func isEqual(_ range: Range<Int>, shiftedBy offset: Int) -> Bool {
+        var start = range.lowerBound
+        while start < range.upperBound {
+            let end = min(start + 4096, range.upperBound)
+            guard text.utf16CodeUnits(in: start..<end)
+                    == textView.nsMutableString.utf16CodeUnits(in: start + offset..<end + offset) else { return false }
+            start = end
+        }
+        return true
     }
 
     /// What the view shows in place of `range` of ``text``, or nil when anything else changed.
     private func currentContent(replacing range: NSRange) -> String? {
+        guard isUnchanged(outside: range) else { return nil }
         let string = textView.nsMutableString
         let length = range.length + string.length - text.utf16Count
-        guard length >= 0, range.location + length <= string.length else { return nil }
-        let content = string.substring(with: NSRange(location: range.location, length: length))
-        return explains(range, with: content) ? content : nil
+        return string.substring(with: NSRange(location: range.location, length: length))
     }
 
     /// The smallest replacement of whole Unicode scalars that turns ``text`` into the text of the
@@ -300,26 +331,30 @@ public final class NSTextViewOperationLogBridge {
 }
 
 extension NSString {
+    /// Like the units of the receiver as a `String`, which has U+FFFD in place of a lone surrogate.
     fileprivate func utf16CodeUnits(in range: Range<Int>) -> [UInt16] {
-        Array(unsafeUninitializedCapacity: range.count) { buffer, count in
-            if let start = buffer.baseAddress { getCharacters(start, range: NSRange(range)) }
+        guard !range.isEmpty else { return [] }
+        var units = Array(unsafeUninitializedCapacity: range.count) { buffer, count in
+            getCharacters(buffer.baseAddress!, range: NSRange(range))
             count = range.count
         }
+        func unit(_ index: Int) -> UInt16 {
+            units.indices.contains(index) ? units[index]
+                : (0..<length).contains(range.lowerBound + index) ? character(at: range.lowerBound + index) : 0
+        }
+        let lone = units.indices.filter { index in
+            UTF16.isLeadSurrogate(units[index]) && !UTF16.isTrailSurrogate(unit(index + 1))
+                || UTF16.isTrailSurrogate(units[index]) && !UTF16.isLeadSurrogate(unit(index - 1))
+        }
+        for index in lone { units[index] = 0xFFFD }
+        return units
     }
 }
 
-extension OperationLog {
-    fileprivate mutating func coalesce(
-        _ range: NSRange, in text: TextRope, with replacement: String, selectionBefore: NSRange, selectionAfter: NSRange
-    ) {
-        let kind: BufferOperation.Kind
-        switch (range.length, replacement.isEmpty) {
-        case (0, true): return
-        case (0, false): kind = .insert(content: replacement, at: range.location)
-        case (_, true): kind = .delete(range: range, deletedContent: text.content(in: range))
-        case (_, false): kind = .replace(range: range, oldContent: text.content(in: range), newContent: replacement)
-        }
-        coalesce(BufferOperation(kind: kind), selectionBefore: selectionBefore, selectionAfter: selectionAfter)
+extension NSRange {
+    fileprivate func clamped(to length: Int) -> NSRange {
+        let start = min(location, length)
+        return NSRange(location: start, length: min(self.length, length - start))
     }
 }
 
@@ -373,16 +408,22 @@ extension NSTextViewOperationLogBridge {
     /// torn state. Do not snapshot from a change callback fired by replay, and do not snapshot
     /// mid-composition; wait until ``undo()``/``redo()`` returns and the composition commits or
     /// cancels. Resolving an active composition here is not an option because the user may still
-    /// cancel it, which would fabricate a commit that never happened. An edit that still waits for
-    /// ``textDidChange()`` and a composition unmarked without one are recorded first.
+    /// cancel it, which would fabricate a commit that never happened. The snapshot includes an edit
+    /// that still waits for ``textDidChange()``. The view may not have moved its selection yet
+    /// then, for example in a callback of the text storage.
     public func sendableSnapshot() -> SendableRopeBuffer {
         precondition(!isReplaying, "sendableSnapshot() called during undo/redo replay: the view holds post-replay content while the log cursor is pre-replay; snapshot only after undo()/redo() returns")
         precondition(!textView.hasMarkedText(), "sendableSnapshot() called during marked-text composition: the uncommitted composition is in the view but not in the log; snapshot only after the composition commits or cancels")
         followTextStorage()
+        let isProcessing = storageObserver.storage?.editedMask.contains(.editedCharacters) == true
+        if composition != nil, !isProcessing { recordChanges() }
+        // The edit in progress can have further steps, and its selection is not final.
+        let waiting = (log, text, untouched, forwards, composition)
+        defer { (log, text, untouched, forwards, composition) = waiting }
         recordChanges()
         var snapshot = SendableRopeBuffer()
         snapshot.rope = text
-        snapshot.selectedRange = textView.selectedRange
+        snapshot.selectedRange = textView.selectedRange.clamped(to: text.utf16Count)
         snapshot.log = log
         return snapshot
     }
@@ -419,7 +460,6 @@ extension NSTextViewOperationLogBridge {
         followTextStorage()
         guard canReplay else { return }
         recordChanges()
-        forwards = []
         isReplaying = true
         defer { isReplaying = false }
         replayBuffer.hasChangedText = false

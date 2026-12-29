@@ -80,13 +80,14 @@ private final class Host: NSObject, NSTextViewDelegate {
         #expect(host.undone() == "")
     }
 
-    @Test func `undo inside a shouldChange callback discards the overtaken history`() {
+    @Test func `undo inside a shouldChange callback precedes the edit`() {
         let host = Host("a")
         host.insert("x", at: 0, replacing: 1)
         host.duringNextEdit { host.bridge.undo(); return true }
         host.insert("z", at: 0, replacing: 1)
         #expect(host.view.string == "z")
-        #expect(host.bridge.log.history.isEmpty)
+        #expect(host.undone() == "a")
+        #expect(!host.bridge.log.canUndo)
     }
 
     @Test func `undo waits for a composition to end`() {
@@ -330,6 +331,83 @@ private final class Host: NSObject, NSTextViewDelegate {
         #expect(host.undone() == "")
     }
 
+    @Test func `an edit inside the callback of an accepted edit keeps both`() {
+        let host = Host("hello world")
+        host.insert("!", at: 11)
+        host.duringNextEdit { host.insert(")", at: 5); host.view.setSelectedRange(NSRange(location: 5, length: 0)); return true }
+        host.insert("(", at: 5)
+        #expect(host.view.string == "hello() world!")
+        #expect(host.undone() == "hello) world!")
+        #expect(host.undone() == "hello world!")
+        #expect(host.undone() == "hello world")
+    }
+
+    @Test func `an edit made while AppKit unmarks text keeps the history`() {
+        let host = Host("abcd")
+        host.compose("x", at: 3, replacing: 1)
+        host.duringNextEdit {
+            host.duringNextEdit { host.insert("y", at: 3); return true }
+            return true
+        }
+        host.view.unmarkText()
+        #expect(host.view.string == "abcxy")
+        while host.bridge.log.canUndo { host.bridge.undo() }
+        #expect(host.view.string == "abcd")
+    }
+
+    @Test func `half a surrogate pair elsewhere costs no history`() {
+        let host = Host(String(utf16CodeUnits: [0x61, 0x62, 0x20, 0xD83C, 0x20, 0x63], count: 6))
+        host.view.layoutManager!.replaceTextStorage(HighlightingStorage())
+        host.view.textStorage!.setAttributedString(
+            NSAttributedString(string: String(utf16CodeUnits: [0x61, 0x62, 0x20, 0xD83C, 0x20, 0x63], count: 6)))
+        host.insert("x", at: 0)
+        host.bridge.breakUndoCoalescing()
+        host.insert("yz", at: 7)
+        #expect(host.bridge.log.history.count == 2)
+        host.bridge.undo()
+        host.bridge.undo()
+        #expect(Array((host.view.string as NSString).substring(with: NSRange(location: 0, length: 3)).utf16) == [0x61, 0x62, 0x20])
+        #expect((host.view.string as NSString).character(at: 3) == 0xD83C)
+        #expect(host.view.string.utf16.count == 6)
+    }
+
+    @Test func `a snapshot between two steps leaves the edit whole`() {
+        let host = Host("hello")
+        host.insert("!", at: 5)
+        #expect(host.view.shouldChangeText(in: NSRange(location: 0, length: 5), replacementString: "bye"))
+        host.view.textStorage!.deleteCharacters(in: NSRange(location: 0, length: 5))
+        #expect(host.bridge.sendableSnapshot().content == "!")
+        host.view.textStorage!.insert(NSAttributedString(string: "bye"), at: 0)
+        host.view.didChangeText()
+        #expect(host.undone() == "hello!")
+        #expect(host.undone() == "hello")
+    }
+
+    @Test func `snapshots while the storage processes an edit do not disturb it`() {
+        let host = Host("hello")
+        let autosave = Autosave(bridge: host.bridge)
+        host.view.textStorage!.delegate = autosave
+        host.insert("a", at: 5)
+        host.insert("b", at: 6)
+        host.view.setSelectedRange(NSRange(location: 7, length: 0))
+        host.view.deleteToBeginningOfLine(nil)
+        #expect(autosave.saved.map(\.content) == ["helloa", "helloab", ""])
+        for snapshot in autosave.saved { #expect(snapshot.selectedRange.location <= snapshot.content.utf16.count) }
+        host.view.textStorage!.delegate = nil
+        #expect(host.undone() == "helloab")
+        #expect(host.view.selectedRange == NSRange(location: 7, length: 0))
+        #expect(host.undone() == "hello")
+        host.bridge.redo()
+        #expect(host.view.selectedRange == NSRange(location: 7, length: 0))
+    }
+
+    @Test func `exchanging the storage for one with equal text keeps the history`() {
+        let host = Host("hello")
+        host.insert("!", at: 5)
+        host.view.layoutManager!.replaceTextStorage(NSTextStorage(string: "hello!"))
+        #expect(host.undone() == "hello")
+    }
+
     @Test func `a snapshot after exchanging the storage carries no foreign history`() {
         let host = Host("hello")
         host.insert("!", at: 5)
@@ -354,6 +432,19 @@ private final class Uppercase: NSObject, NSTextStorageDelegate {
         _ storage: NSTextStorage, willProcessEditing mask: NSTextStorageEditActions, range: NSRange, changeInLength: Int
     ) {
         storage.replaceCharacters(in: NSRange(location: 0, length: storage.length), with: storage.string.uppercased())
+    }
+}
+
+@MainActor
+private final class Autosave: NSObject, @MainActor NSTextStorageDelegate {
+    let bridge: NSTextViewOperationLogBridge
+    private(set) var saved: [SendableRopeBuffer] = []
+    init(bridge: NSTextViewOperationLogBridge) { self.bridge = bridge }
+
+    func textStorage(
+        _ storage: NSTextStorage, didProcessEditing mask: NSTextStorageEditActions, range: NSRange, changeInLength: Int
+    ) {
+        if mask.contains(.editedCharacters) { saved.append(bridge.sendableSnapshot()) }
     }
 }
 
