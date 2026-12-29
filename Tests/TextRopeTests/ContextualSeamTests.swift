@@ -32,4 +32,24 @@ final class ContextualSeamTests: XCTestCase {
         rope.insert(String(repeating: "\u{301}", count: 513), at: 2048)
         verifyTreeInvariants(rope)
     }
+
+    func testJoinedEmojiExpandsFullParents() {
+        let left = String(repeating: "a", count: 16376) + "👩\u{200D}"
+        let right = "💻" + String(repeating: "b", count: 16380)
+        var rope = TextRope(left + "-" + right)
+        rope.delete(in: 16379..<16380)
+        XCTAssertTrue(rope.content.utf16.elementsEqual((left + right).utf16))
+        verifyTreeInvariants(rope)
+    }
+
+    func testJoinedEmojiExpandsFullRootAndChild() {
+        for leaves in [8, 24] {
+            let left = String(repeating: "a", count: 8184) + "👩\u{200D}"
+            let right = "💻" + String(repeating: "b", count: (leaves - 4) * 2048 - 4)
+            var rope = TextRope(left + "-" + right)
+            rope.delete(in: 8187..<8188)
+            XCTAssertTrue(rope.content.utf16.elementsEqual((left + right).utf16))
+            verifyTreeInvariants(rope)
+        }
+    }
 }

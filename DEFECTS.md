@@ -310,3 +310,7 @@ On 15bbb8e insert 👩 at UTF-16 position 2045 in 2045 a + U+200D + 💻 + 2044 
 ### DEF-033: Insertion leaves mergeable chunks outside the split — `fixed`
 
 On 15bbb8e insert e followed by 600 U+0301 at 11240 in 18432 a. The 1000-byte chunk could borrow from its neighbor across a parent boundary. Insert 513 U+0301 at 2048 in 4096 a and a 1022-byte chunk left after seam repair could merge with its right neighbor. Insertion previously consulted only same-parent neighbors before repairing a seam. Use the same recursive redistribution as deletion. See both `testStarvedEdge` cases.
+
+### DEF-034: A deletion can increase node fan-out — `fixed`
+
+On 2994071, delete 16379..<16380 in 16376 a + 👩 + U+200D + hyphen + 💻 + 16380 b. The new grapheme forces a three-way split of two leaves. The merged parents hold 17 children and halving emits a node of nine (limit eight). The same error occurs inside one full root or child. Use the existing multi-way split for combined parents and propagate overflow after deletion up to the root. See both `testJoinedEmojiExpandsFull` cases.

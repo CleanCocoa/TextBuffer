@@ -21,6 +21,10 @@ extension TextRope {
 
         _ = Self.deleteFromNode(root, utf16Start: start, utf16End: end)
 
+        if root.children.count > Node.maxChildren {
+            let siblings = root.splitInner()
+            root = Self.buildTree(from: [root] + siblings)
+        }
         while !root.isLeaf && root.children.count == 1 {
             root = root.children[0]
         }
@@ -97,6 +101,14 @@ extension TextRope {
 
         for i in indicesToRemove.reversed() {
             node.children.remove(at: i)
+        }
+
+        // Joining across a deletion can replace two leaves with three.
+        // Only children on the edited path can have grown, and those are
+        // already unique. Split from the right to preserve earlier indices.
+        for i in node.children.indices.reversed() where node.children[i].children.count > Node.maxChildren {
+            let siblings = node.children[i].splitInner()
+            node.children.insert(contentsOf: siblings, at: i + 1)
         }
 
         // The seam scan is an unconditional or-term (DEF-016): a deletion can expose a

@@ -174,8 +174,10 @@ extension TextRope {
             return combined
         }
 
-        let mid = combined.children.count / 2
-        merged.append(Node.inner(ContiguousArray(combined.children[0..<mid])))
-        return Node.inner(ContiguousArray(combined.children[mid...]))
+        var siblings = combined.splitInner()
+        let last = siblings.removeLast()
+        merged.append(combined)
+        merged.append(contentsOf: siblings)
+        return last
     }
 }
