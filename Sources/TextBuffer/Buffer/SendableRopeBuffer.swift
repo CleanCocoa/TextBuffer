@@ -101,8 +101,8 @@ public struct SendableRopeBuffer: TextBuffer, TextAnalysisCapable, Sendable {
             log.beginUndoGroup(selectionBefore: selectedRange)
         }
 
-        rope.insert(content, at: location)
-        log.record(BufferOperation(kind: .insert(content: content, at: location)))
+        let actual = rope.insertReportingLocation(content, at: location)
+        log.record(BufferOperation(kind: .insert(content: content, at: actual)))
 
         self.selectedRange = self.selectedRange
             .shifted(by: location <= self.selectedRange.location ? content.utf16.count : 0)
@@ -125,9 +125,10 @@ public struct SendableRopeBuffer: TextBuffer, TextAnalysisCapable, Sendable {
             log.beginUndoGroup(selectionBefore: selectedRange)
         }
 
-        let oldContent = rope.content(in: deletedRange.location ..< deletedRange.endLocation)
+        let replay = ReplaySpan(deletedRange, rope: rope, replacing: false)
+        let oldContent = rope.content(in: replay.range)
         rope.delete(in: deletedRange.location ..< deletedRange.endLocation)
-        log.record(BufferOperation(kind: .delete(range: deletedRange, deletedContent: oldContent)))
+        log.record(BufferOperation(kind: .delete(range: replay.range, deletedContent: oldContent)))
 
         self.selectedRange.subtract(deletedRange)
 
@@ -149,9 +150,10 @@ public struct SendableRopeBuffer: TextBuffer, TextAnalysisCapable, Sendable {
             log.beginUndoGroup(selectionBefore: selectedRange)
         }
 
-        let oldContent = rope.content(in: replacementRange.location ..< replacementRange.endLocation)
+        let replay = ReplaySpan(replacementRange, rope: rope, replacing: true)
+        let oldContent = rope.content(in: replay.range)
         rope.replace(range: replacementRange.location ..< replacementRange.endLocation, with: content)
-        log.record(BufferOperation(kind: .replace(range: replacementRange, oldContent: oldContent, newContent: content)))
+        log.record(BufferOperation(kind: .replace(range: replay.range, oldContent: oldContent, newContent: replay.retainedPrefix + content)))
 
         self.selectedRange = self.selectedRange
             .subtracting(replacementRange)
@@ -176,9 +178,14 @@ public struct SendableRopeBuffer: TextBuffer, TextAnalysisCapable, Sendable {
 extension SendableRopeBuffer {
     public mutating func undoGrouping<T>(actionName: String? = nil, _ block: (inout Self) throws -> T) rethrows -> T {
         log.beginUndoGroup(selectionBefore: selectedRange, actionName: actionName)
-        let result = try block(&self)
-        log.endUndoGroup(selectionAfter: selectedRange)
-        return result
+        do {
+            let result = try block(&self)
+            log.endUndoGroup(selectionAfter: selectedRange)
+            return result
+        } catch {
+            log.finishEdit(selectionAfter: selectedRange)
+            throw error
+        }
     }
 
     public mutating func beginUndoGroup(actionName: String? = nil) {

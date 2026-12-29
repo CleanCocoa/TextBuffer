@@ -74,6 +74,11 @@ public final class RopeBuffer: Buffer, TextAnalysisCapable {
 
     @inlinable
     public func insert(_ content: String, at location: Int) throws(BufferAccessFailure) {
+        _ = try insertReportingLocation(content, at: location)
+    }
+
+    @usableFromInline
+    internal func insertReportingLocation(_ content: String, at location: Int) throws(BufferAccessFailure) -> Int {
         guard contains(range: NSRange(location: location, length: 0)) else {
             throw BufferAccessFailure.outOfRange(
                 location: location,
@@ -81,10 +86,11 @@ public final class RopeBuffer: Buffer, TextAnalysisCapable {
             )
         }
 
-        rope.insert(content, at: location)
+        let actual = rope.insertReportingLocation(content, at: location)
 
         self.selectedRange = self.selectedRange
             .shifted(by: location <= self.selectedRange.location ? content.utf16.count : 0)
+        return actual
     }
 
     @inlinable

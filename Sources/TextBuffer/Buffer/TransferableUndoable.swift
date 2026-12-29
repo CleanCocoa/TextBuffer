@@ -56,11 +56,11 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
         if needsAutoGroup {
             log.beginUndoGroup(selectionBefore: base.selectedRange)
         }
-        try base.insert(content, at: location)
-        log.record(BufferOperation(kind: .insert(content: content, at: location)))
-        if needsAutoGroup {
-            log.endUndoGroup(selectionAfter: base.selectedRange)
+        defer {
+            if needsAutoGroup { log.finishEdit(selectionAfter: base.selectedRange) }
         }
+        let actual = try base.insertForUndo(content, at: location)
+        log.record(BufferOperation(kind: .insert(content: content, at: actual)))
     }
 
     public func delete(in deletedRange: NSRange) throws(BufferAccessFailure) {
@@ -68,12 +68,13 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
         if needsAutoGroup {
             log.beginUndoGroup(selectionBefore: base.selectedRange)
         }
-        let oldContent = try base.content(in: deletedRange)
-        try base.delete(in: deletedRange)
-        log.record(BufferOperation(kind: .delete(range: deletedRange, deletedContent: oldContent)))
-        if needsAutoGroup {
-            log.endUndoGroup(selectionAfter: base.selectedRange)
+        defer {
+            if needsAutoGroup { log.finishEdit(selectionAfter: base.selectedRange) }
         }
+        let replay = ReplaySpan(deletedRange, on: base, replacing: false)
+        let oldContent = try base.contentForUndo(in: replay.range)
+        try base.delete(in: deletedRange)
+        log.record(BufferOperation(kind: .delete(range: replay.range, deletedContent: oldContent)))
     }
 
     public func replace(range replacementRange: NSRange, with content: String) throws(BufferAccessFailure) {
@@ -81,12 +82,13 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
         if needsAutoGroup {
             log.beginUndoGroup(selectionBefore: base.selectedRange)
         }
-        let oldContent = try base.content(in: replacementRange)
-        try base.replace(range: replacementRange, with: content)
-        log.record(BufferOperation(kind: .replace(range: replacementRange, oldContent: oldContent, newContent: content)))
-        if needsAutoGroup {
-            log.endUndoGroup(selectionAfter: base.selectedRange)
+        defer {
+            if needsAutoGroup { log.finishEdit(selectionAfter: base.selectedRange) }
         }
+        let replay = ReplaySpan(replacementRange, on: base, replacing: true)
+        let oldContent = try base.contentForUndo(in: replay.range)
+        try base.replace(range: replacementRange, with: content)
+        log.record(BufferOperation(kind: .replace(range: replay.range, oldContent: oldContent, newContent: replay.retainedPrefix + content)))
     }
 
     public func modifying<T>(affectedRange: NSRange, _ block: () -> T) throws(BufferAccessFailure) -> T {
@@ -94,7 +96,10 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
         if needsAutoGroup {
             log.beginUndoGroup(selectionBefore: base.selectedRange)
         }
-        let oldContent = try base.content(in: affectedRange)
+        defer {
+            if needsAutoGroup { log.finishEdit(selectionAfter: base.selectedRange) }
+        }
+        let oldContent = try base.contentForUndo(in: affectedRange)
         let oldLength = base.range.length
         let result = try base.modifying(affectedRange: affectedRange, block)
         let newLength = base.range.length
@@ -102,14 +107,11 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
         let newAffectedLength = affectedRange.length + lengthDelta
         let newContent: String
         do {
-            newContent = try base.content(in: NSRange(location: affectedRange.location, length: newAffectedLength))
+            newContent = try base.contentForUndo(in: NSRange(location: affectedRange.location, length: newAffectedLength))
         } catch {
             preconditionFailure("TransferableUndoable invariant violated: failed to read back modified range — \(error)")
         }
         log.record(BufferOperation(kind: .replace(range: affectedRange, oldContent: oldContent, newContent: newContent)))
-        if needsAutoGroup {
-            log.endUndoGroup(selectionAfter: base.selectedRange)
-        }
         return result
     }
 }
@@ -117,9 +119,14 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
 extension TransferableUndoable {
     public func undoGrouping<T>(actionName: String? = nil, _ block: () throws -> T) rethrows -> T {
         log.beginUndoGroup(selectionBefore: base.selectedRange, actionName: actionName)
-        let result = try block()
-        log.endUndoGroup(selectionAfter: base.selectedRange)
-        return result
+        do {
+            let result = try block()
+            log.endUndoGroup(selectionAfter: base.selectedRange)
+            return result
+        } catch {
+            log.finishEdit(selectionAfter: base.selectedRange)
+            throw error
+        }
     }
 }
 

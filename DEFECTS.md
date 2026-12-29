@@ -217,3 +217,29 @@ No `Added` section: `RopeBuffer: CustomStringConvertible` (`98b5a35`) and the pu
 - ~~`testConsecutiveRoundTripsAreIdempotent` (`RopeTransferIntegrationTests.swift:126-143`) round-trips the same unmutated buffer thrice instead of chaining receiver into the next pass (spec `rope-transfer-convergence/spec.md:74-76`). Assigned to `fix-rope-cow-and-equality-coverage` per the 2026-08-01 decisions.~~ Fixed 2026-08-03 (`46ee53f`): each pass now chains the previous receiver; green on HEAD as predicted, plus redo/undo on the final receiver.
 - `Node+Split.swift:71` doc comment misstates the fallback's trigger (fires on plain `\r\n` at width-1 windows, not just degenerate ZWJ chains) and omits the oversized-right-chunk residue.
 - `RopeBufferDriftTests.swift:49` `MARK: - Delete` sits above the insert-with-selection tests.
+
+## Editor stress review (2026-12-28)
+
+### DEF-019: Errors strand undo groups — `fixed`
+
+At 4f23168, reject an out-of-range auto-edit after undo, then type and undo again. The rejected operation left grouping open, redo survived the new edit and undo left "ok?" instead of "ok". Throwing after inserting "a" also stranded that edit in both log owners. EditorResilienceTests reproduced 14 assertion failures across two tests. Finish automatic groups on every exit and preserve completed operations when an explicit group throws. Discard empty failed groups to preserve redo. Successful explicit empty groups keep their prior behavior.
+
+### DEF-020: An overflowing NSRange traps at the throwing buffer boundary — `fixed`
+
+At dfa3260, testRange_HalfSurrogateReadsAndInvalidBounds exited with signal 5 on extreme bounds. Containment added location and length, and the error description independently repeated the addition. Reject an unrepresentable end before arithmetic and print start and length when the end cannot be represented. Keep TextRope's deliberate preconditions.
+
+### DEF-021: Undo duplicates the base of a combining sequence — `fixed`
+
+At 9e5f33, deleting only U+0301 from a decomposed e and undoing returned UTF-16 [101, 101, 769] instead of [101, 769]. Reproduced in both Undoable and TransferableUndoable. The old payload came from a composed-sequence read. When the read expands, extract the requested span for replay, leaving public reads unchanged. See testInverse_PartialCluster_RestoresOnlyRemovedUnits.
+
+### DEF-022: Insertion inside a surrogate pair records the wrong undo location — `fixed`
+
+At 8c89aaa, insert x at offset 2 in a🎉b. The rope correctly rounds down to 1 (TextRopeInsertTests), but undo removes 2..<3, leaving ax🎉b, and redo yields axx🎉b. Four failed assertions in testInsert_BetweenSurrogates_UndoUsesActualLocation across the Foundation, transferable and sendable paths. Return the actual offset internally from the leaf splice and record it in each inverse. Public insert and selection semantics remain unchanged.
+
+### DEF-023: Replacing the final trail surrogate traps — `fixed`
+
+At c63f4df, replace 2..<3 in a🎉 with x. Swift removes both units, then the insert precondition traps with offset 2 out of range 0...1. After checking the original bounds, use the post-delete end when the original position no longer exists. testTrailingSurrogateAtEnd_ReplacementCanComplete now expects ax. All previously successful placements are unchanged.
+
+### DEF-024: Split-surrogate deletes and replacements replay at the requested offset — `fixed`
+
+At c63f4df, delete the trailing half of 🎉 in a🎉b. Undo yielded ab🎉. Replacing the same span with x produced abx by the specified delete-then-insert order, but redo gave abx🎉. An empty replacement range between the halves duplicated x on redo. Six red assertions in testHalfSurrogateEdits_ReplayActualRopeSpan. ReplaySpan rounds both ends down as the rope does and preserves the intervening BMP scalar when the subsequent insert steps past it.

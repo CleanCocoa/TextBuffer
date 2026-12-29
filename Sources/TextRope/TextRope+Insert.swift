@@ -1,28 +1,36 @@
 extension TextRope {
     /// - Invariant: `utf16Offset` must be in `0...utf16Count`.
     public mutating func insert(_ string: String, at utf16Offset: Int) {
+        _ = insertReportingLocation(string, at: utf16Offset)
+    }
+
+    /// The UTF-16 view can point between surrogate halves. Report the
+    /// actual splice position to undo recorders during the same descent.
+    package mutating func insertReportingLocation(_ string: String, at utf16Offset: Int) -> Int {
+        var actual = utf16Offset
         precondition(utf16Offset >= 0 && utf16Offset <= utf16Count, "insert offset \(utf16Offset) out of range 0...\(utf16Count)")
-        if string.isEmpty { return }
+        if string.isEmpty { return actual }
         ensureUnique()
         if root.isLeaf {
-            spliceIntoLeaf(root, at: utf16Offset, content: string)
+            spliceIntoLeaf(root, at: utf16Offset, content: string, actual: &actual)
             if root.chunk.utf8.count > Node.maxChunkUTF8 {
                 root = Self.buildTree(from: Self.chunkLeaves(from: root.chunk[...]))
             }
-            return
+            return actual
         }
-        let siblings = insertIntoNode(root, at: utf16Offset, content: string)
+        let siblings = insertIntoNode(root, at: utf16Offset, content: string, actual: &actual)
         if !siblings.isEmpty {
             root = Self.buildTree(from: [root] + siblings)
         }
         while !root.isLeaf && root.children.count == 1 {
             root = root.children[0]
         }
+        return actual
     }
 
-    private func insertIntoNode(_ node: Node, at utf16Offset: Int, content: String) -> [Node] {
+    private func insertIntoNode(_ node: Node, at utf16Offset: Int, content: String, actual: inout Int) -> [Node] {
         if node.isLeaf {
-            return insertIntoLeaf(node, at: utf16Offset, content: content)
+            return insertIntoLeaf(node, at: utf16Offset, content: content, actual: &actual)
         }
 
         var remaining = utf16Offset
@@ -30,7 +38,7 @@ extension TextRope {
             let childUTF16 = node.children[i].summary.utf16
             if remaining < childUTF16 || i == node.children.count - 1 {
                 node.ensureUniqueChild(at: i)
-                let siblings = insertIntoNode(node.children[i], at: remaining, content: content)
+                let siblings = insertIntoNode(node.children[i], at: remaining, content: content, actual: &actual)
                 updateSummary(node)
                 if !siblings.isEmpty {
                     node.children.insert(contentsOf: siblings, at: i + 1)
@@ -65,8 +73,8 @@ extension TextRope {
         return []
     }
 
-    private func insertIntoLeaf(_ node: Node, at utf16Offset: Int, content: String) -> [Node] {
-        spliceIntoLeaf(node, at: utf16Offset, content: content)
+    private func insertIntoLeaf(_ node: Node, at utf16Offset: Int, content: String, actual: inout Int) -> [Node] {
+        spliceIntoLeaf(node, at: utf16Offset, content: content, actual: &actual)
 
         guard node.chunk.utf8.count > Node.maxChunkUTF8 else { return [] }
         // Re-chunk the whole overflowing leaf so a starved residual-band split is repaired
@@ -186,17 +194,22 @@ extension TextRope {
         return spine
     }
 
-    private func spliceIntoLeaf(_ node: Node, at utf16Offset: Int, content: String) {
+    private func spliceIntoLeaf(_ node: Node, at utf16Offset: Int, content: String, actual: inout Int) {
         let utf16View = node.chunk.utf16
         let insertIdx: String.Index
-        if utf16Offset >= node.chunk.utf16.count {
+        if utf16Offset >= node.summary.utf16 {
             insertIdx = node.chunk.endIndex
         } else {
             insertIdx = utf16View.index(utf16View.startIndex, offsetBy: utf16Offset)
+            if insertIdx.samePosition(in: node.chunk.unicodeScalars) == nil {
+                actual -= 1
+            }
         }
 
         node.chunk.insert(contentsOf: content, at: insertIdx)
-        node.summary = Summary.of(node.chunk)
+        // Bytes, UTF-16 units and LF bytes are additive even when the
+        // insertion joins adjacent graphemes. Splits rebuild their own summaries.
+        node.summary.add(Summary.of(content))
     }
 
     private func updateSummary(_ node: Node) {

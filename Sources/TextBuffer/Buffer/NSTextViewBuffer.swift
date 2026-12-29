@@ -51,6 +51,20 @@ open class NSTextViewBuffer: @MainActor Buffer, @MainActor TextAnalysisCapable {
         return try body()
     }
 
+    public func wordRange(for searchRange: NSRange) throws(BufferAccessFailure) -> NSRange {
+        let available = range
+        guard available.contains(searchRange) else {
+            throw BufferAccessFailure.outOfRange(requested: searchRange, available: available)
+        }
+        // The text storage proxy can search in place. Preserve custom content
+        // projections in subclasses that previously used the protocol default.
+        // Proxy enumeration costs more than a small snapshot (see the 2026-12-28 entry in docs/journal).
+        let source: NSString = available.length >= 65_536 && type(of: self) == NSTextViewBuffer.self
+            ? textView.nsMutableString
+            : content as NSString
+        return computeWordRange(for: searchRange, in: source, contentRange: available)
+    }
+
     @inlinable
     open func lineRange(for searchRange: NSRange) throws(BufferAccessFailure) -> NSRange {
         guard contains(range: searchRange) else {

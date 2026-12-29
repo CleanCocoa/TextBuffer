@@ -221,3 +221,15 @@ extension BufferOperation.Kind {
         }
     }
 }
+
+extension OperationLog {
+    /// Preserve redo after rejection. Completed edits still need an inverse,
+    /// even if a callback or the enclosing group subsequently threw.
+    mutating func finishEdit(selectionAfter: NSRange) {
+        if groupingStack.last?.operations.isEmpty == true {
+            groupingStack.removeLast()
+        } else {
+            endUndoGroup(selectionAfter: selectionAfter)
+        }
+    }
+}

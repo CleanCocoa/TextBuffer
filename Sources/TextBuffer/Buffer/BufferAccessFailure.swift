@@ -21,9 +21,17 @@ public struct BufferAccessFailure: Error, Sendable {
         requested: R,
         available: R
     ) -> BufferAccessFailure {
+        // Even a rejected NSRange may have an unrepresentable upper bound.
+        func describe(_ range: R) -> String {
+            if let start = range.location as? Int, let count = range.length as? Int,
+               start.addingReportingOverflow(count).overflow {
+                return "\(start), length \(count)"
+            }
+            return "\(range.location)..<\(range.location + range.length)"
+        }
         return BufferAccessFailure(
             label: "out of range",
-            context: "tried to access (\(requested.location)..<\(requested.location + requested.length)) in available range (\(available.location)..<\(available.location + available.length))"
+            context: "tried to access (\(describe(requested))) in available range (\(describe(available)))"
         )
     }
 
