@@ -68,8 +68,13 @@ public func groupsAndTransfer(_ input: [UInt8]) throws {
         try verify(log)
         try verify(log.sendableSnapshot())
         log.undo()
+        try log.moveBackward()
         let receiver = TransferableUndoable(RopeBuffer())
         receiver.represent(log.sendableSnapshot())
+        guard receiver.content.utf16.elementsEqual(initial.utf16),
+              receiver.selectedRange == NSRange(location: 0, length: 0), receiver.canRedo else {
+            throw RuleFailure("transfer to \(type(of: receiver)) lost text, caret or redo, caret \(receiver.selectedRange)")
+        }
         receiver.redo()
         try verify(receiver)
     }

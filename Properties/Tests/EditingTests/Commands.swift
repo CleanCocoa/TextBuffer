@@ -16,6 +16,7 @@ import Testing
     ("canonically equal replacement, then identical", [5, 0, 2, 5, 0, 0]),
     ("canonically equal replacement of equal length", [5, 21, 12, 5, 21, 0]),
     ("partial selection rejected with redo available", [3, 8, 6, 0, 1, 2]),
+    ("caret inside a Character rejected", [6, 1, 1, 2, 2]),
     ("emptied document", [6, 0, 16, 3, 2, 0, 1, 8]),
 ] as [(String, [UInt8])])
 @MainActor func characterCommandReplay(_ name: String, _ input: [UInt8]) throws {
