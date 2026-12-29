@@ -222,4 +222,32 @@ extension CharacterEditingTests {
         wrapper.undo()
         XCTAssertEqual(wrapper.content, "a👍🏽")
     }
+
+    /// Foundation composes the joiner with the letter after it, so public reads return both.
+    @MainActor
+    func testIdenticalReplacementBesideJoinerPreservesRedo() throws {
+        let text = "e\u{301}\u{200D}é"
+        func check(_ editor: some CharacterEditing, _ canRedo: (any CharacterEditing) -> Bool, _ undo: (inout any CharacterEditing) -> Void) throws {
+            var editor: any CharacterEditing = editor
+            try editor.replaceSelection(with: "!")
+            undo(&editor)
+            XCTAssertTrue(canRedo(editor))
+            try editor.replaceCharacter(at: .start, with: "e\u{301}\u{200D}")
+            XCTAssertTrue(canRedo(editor), "\(type(of: editor))")
+            XCTAssertEqual(editor.selectedRange, NSRange(location: 3, length: 0))
+            try editor.replaceCharacter(at: .start, with: "x")
+            XCTAssertFalse(canRedo(editor))
+        }
+        try check(SendableRopeBuffer(text), { ($0 as! SendableRopeBuffer).canRedo }) {
+            var buffer = $0 as! SendableRopeBuffer
+            buffer.undo()
+            $0 = buffer
+        }
+        let rope = TransferableUndoable(RopeBuffer(text))
+        try check(rope, { _ in rope.canRedo }) { _ in rope.undo() }
+        let mutable = TransferableUndoable(MutableStringBuffer(text))
+        try check(mutable, { _ in mutable.canRedo }) { _ in mutable.undo() }
+        let foundation = Undoable(RopeBuffer(text))
+        try check(foundation, { _ in foundation.undoManager!.canRedo }) { _ in foundation.undo() }
+    }
 }
