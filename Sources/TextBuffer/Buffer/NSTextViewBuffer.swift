@@ -58,7 +58,7 @@ open class NSTextViewBuffer: @MainActor Buffer, @MainActor TextAnalysisCapable {
         }
         // The text storage proxy can search in place. Preserve custom content
         // projections in subclasses that previously used the protocol default.
-        // Proxy enumeration costs more than a small snapshot (docs/night).
+        // Proxy enumeration costs more than a small snapshot (see the 2026-12-28 entry in docs/journal).
         let source: NSString = available.length >= 65_536 && type(of: self) == NSTextViewBuffer.self
             ? textView.nsMutableString
             : content as NSString
