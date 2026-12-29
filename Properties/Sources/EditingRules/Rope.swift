@@ -6,8 +6,15 @@ public func ropeEdits(_ input: [UInt8]) throws {
     var bytes = input.makeIterator()
     func next() -> Int { Int(bytes.next() ?? 0) }
 
-    let leaves = [0, 1, 2, 9][next() % 4]
-    var trial = try RopeTrial(String(repeating: "a", count: leaves * TextRope.Node.maxChunkUTF8))
+    let shape = next()
+    let leaves = [0, 1, 2, 9][shape % 4]
+    let large = [600, 900].map { "e" + String(repeating: "\u{301}", count: $0) }
+    var initial = String(repeating: "a", count: leaves * TextRope.Node.maxChunkUTF8)
+    if shape >= 128 {
+        initial += String(repeating: "a", count: 800) + large[shape % 2]
+        if shape >= 192 { initial += large[1 - shape % 2] }
+    }
+    var trial = try RopeTrial(initial)
     let fragments = [
         "", "", "a", "\r", "\n", "\u{301}", "\u{200D}", "\u{600}", "🇩", "👩", "💻", "🏽", "👩\u{200D}", "\u{600}🇩",
         "क", "\u{94D}", "e\u{301}", String(repeating: "🇪🇫", count: 150), String(repeating: "🇪", count: 257),
@@ -22,7 +29,8 @@ public func ropeEdits(_ input: [UInt8]) throws {
         let start = trial.scalarOffset(place.isMultiple(of: 2) ? near : trial.units.count * place / 255)
         let removed = [0, 0, 1, 2, 3, 5, 1024, 5000][length % 8]
         let end = trial.scalarOffset(start + removed)
-        try trial.splice(start..<max(start, end), with: fragments[Int(byte) % fragments.count])
+        let insert = byte >= 224 ? large[Int(byte % 2)] : fragments[Int(byte) % fragments.count]
+        try trial.splice(start..<max(start, end), with: insert)
     }
     try trial.finish()
 }
