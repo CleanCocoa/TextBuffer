@@ -100,3 +100,31 @@ On this shared Mac check df -h ~ first (stop below 25 GB), then from the reposit
 Use EDITOR_BENCH=smoke for a single small round. Each full round constructs fresh buffers outside timing, in fixed order. NSTextView is detached, with no display or event loop. Sizes are decimal UTF-8 bytes rounded down to whole line pairs. The repeating line includes an emoji, a decomposed accent and CRLF. Each position gets 16 advancing inserts and untimed cleanup. Paste and delete use 1.2 MB. Queries repeat at one hot midpoint, substring covers 23 UTF-16 units. Group and history use TransferableUndoable on 10 KB. Each round includes an empty timer control. Compare per-call medians with the full min–max spread and raw rounds, including first-use costs. Treat noisy differences as inconclusive.
 
 Two attempts assumed XCTest output and buffered print used separable streams. Both logs split the fourth round at the test completion message even with separate stderr. Emit complete rows directly and reject incomplete, duplicate and incorrect results.
+
+## 29 December follow-up · Character editing
+
+ADR-015 settles the editor policy. Use whole Swift Characters for ordinary headless editing and scalar-aligned UTF-16 ranges for primitive changes. The raw rope remains nonthrowing. Native composition stays with AppKit.
+
+**What failed.** DEF-025 through DEF-028 cover the stranded caret, flag pairing across leaves, regrouping a paste after an unpaired indicator, preserving raw splice order and an unchanged skin-tone choice clearing redo. Adversarial review prompted the last three regression cases. A change to flag pairing can propagate across multiple subtrees. Include the affected run when splicing. Even when the character count stays constant, the original boundary can move.
+
+**Checks.** Three deterministic seeds (29, 20261229 and 0xDEADBEEF) survived 900 command edits with exact UTF-16 and caret-boundary checks, then undid to the initial text. Seed 20261229 also drove 120 scalar edits on a 4,096-flag rope with tree invariants after every step. The 120-range matrix separately tests accepted and rejected surrogate endpoints. The AppKit bridge tests simulate staging and cancellation. A live input method remains unverified.
+
+**Release measurements.** Five rounds, median µs, nominal 50 MB. New command columns compare the first working version at 4f51742 with c87ce09. Primitive rows compare the prior journal's final run with c87ce09. These are separate runs and small timing differences can be noise.
+
+| Workload | Earlier | Current | Current min–max |
+|---|---:|---:|---:|
+| Mutable string, find character | 194388 | 3.31 | 1.94–6.31 |
+| Mutable string, insert then backspace | 975271 | 1829 | 1432–2864 |
+| Rope, find character | 0.57 | 0.56 | 0.51–1.21 |
+| Rope, forward then backward | 2.31 | 1.70 | 1.68–1.90 |
+| Rope, insert then backspace | 17.28 | 16.21 | 16.09–16.34 |
+| Rope, primitive typing at start | 1.74 | 2.35 | 2.15–2.56 |
+| Rope, primitive typing in middle | 3.72 | 4.45 | 4.26–4.66 |
+| Rope, primitive typing at end | 1.93 | 2.05 | 1.96–2.09 |
+| Rope, primitive large delete | 102.25 | 132.92 | 128.83–156.92 |
+
+The first mutable implementation bridged the entire string. The revised one segments between proven breaks, falling back to the full string if necessary. After a few boundary probes it scans the window once, avoiding quadratic backward probing on long combining sequences. The fixture repeats ASCII, emoji, decomposed accents and CRLF. Each round measures 32 actions or pairs, except the 50 MB mutable case with only two. These results do not predict timings on an uninterrupted flag run.
+
+Direct endpoint reads cut some rope validation overhead. The extra scalar and flag checks still cost time. In the 50 MB test primitive typing took 35%, 20% and 6% longer at the start, middle and end than on 28 December. Keep the correctness fixes. Next measure combining the endpoint and indicator checks with one tree descent. Neither project-wide performance nor resilience multipliers are established.
+
+Run `EDITOR_BENCH=full swift test -c release -j 4 --filter EditorBenchmarks` under the conductor lock and capture stdout. Pass the log path to [characters.py](assets/characters.py) and [report.py](assets/report.py). The raw rounds, minima, medians and maxima in ns are attached for [initial commands](assets/characters-first.csv), [current commands](assets/characters.csv), [initial primitives](assets/character-primitives-first.csv) and [current primitives](assets/character-primitives.csv).

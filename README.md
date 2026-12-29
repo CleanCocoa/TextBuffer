@@ -72,7 +72,7 @@ assert(editor.content == "👍🏻!")
 
 An edit with a partial character selected throws. To include the entire character deliberately, assign `editor.selectedRange = try editor.expandingToCharacterBoundaries(editor.selectedRange)` before calling `replaceSelection(with:)`. Primitive edits can address individual scalars. Both levels reject endpoints between surrogate halves.
 
-Choose `RopeBuffer` or `SendableRopeBuffer` for large documents. Rope queries visit the relevant leaf. Editing regional indicators may require regrouping the remaining run. `MutableStringBuffer` can copy the entire string for segmentation. Use one undo owner per buffer. AppKit owns native commands, visual navigation and marked text in a text view.
+Choose `RopeBuffer` or `SendableRopeBuffer` for large documents. Rope queries visit the relevant leaf. Editing regional indicators may require regrouping the remaining run. `MutableStringBuffer` searches outward to known breaks. With no suitable break it can copy the entire string. Use one undo owner per buffer. AppKit owns native commands, visual navigation and marked text in a text view.
 
 ## Undo
 
