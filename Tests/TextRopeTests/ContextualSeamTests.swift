@@ -63,4 +63,21 @@ final class ContextualSeamTests: XCTestCase {
             verifyTreeInvariants(rope)
         }
     }
+
+    func testCombiningPasteLeavesMergeableMiddleChunk() {
+        let left = String(repeating: "a", count: 1901)
+        let right = "e" + String(repeating: "\u{301}", count: 900) + String(repeating: "a", count: 99)
+        var rope = TextRope(left + right)
+        rope.insert(String(repeating: "\u{301}", count: 74), at: 1901)
+        verifyTreeInvariants(rope)
+    }
+
+    func testPreviouslyStarvedLeafCanMergeAfterRightNeighborShrinks() {
+        let base = String(repeating: "a", count: 800) + "e" + String(repeating: "\u{301}", count: 600)
+        var rope = TextRope(base + String(repeating: "a", count: 300))
+        rope.insert(String(repeating: "a", count: 1347), at: 1701)
+        verifyTreeInvariants(rope)
+        rope.delete(in: 2647..<3048)
+        verifyTreeInvariants(rope)
+    }
 }

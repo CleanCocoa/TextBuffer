@@ -318,3 +318,7 @@ On 2994071, delete 16379..<16380 in 16376 a + 👩 + U+200D + hyphen + 💻 + 16
 ### DEF-035: Rebalancing assumes a cluster fits the split window — `fixed`
 
 On 2541653 insert U+0301 at offset 2048 of 4096 ASCII a, repeated 1000 or 1025 times. The three-way split at 1000 marks yielded a mergeable 682-byte leaf and a 2049-byte leaf holding multiple Characters. At 1025 marks, the joined leaves exceed 4096 bytes and forming the two-way search range traps. Search only feasible windows, check all three chunk sizes and carve whole clusters when a balanced split is impossible. See `testCombiningPasteAtSeam`.
+
+### DEF-036: Merge decisions go stale when either neighbor changes — `fixed`
+
+Two red cases on ff4bb54. In 1901 a + e + 900 combining acute accents + 99 a insert 74 combining acutes at 1901. The middle chunk has 149 bytes and could borrow from its left neighbor. In 800 a + e + 600 combining acutes + 300 a, append 1347 a and delete 2647..<3048. The 800-byte chunk can now merge with its 1224-byte neighbor. The one-way scan finalized both edges too early. Recheck all new adjacencies, including across inner nodes. See `testCombiningPasteLeavesMergeableMiddleChunk` and `testPreviouslyStarvedLeafCanMergeAfterRightNeighborShrinks`.
