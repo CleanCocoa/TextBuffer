@@ -268,3 +268,7 @@ Actual selection was {2, 0} in document {0, 1}. The rope removed both units. Rop
 At ff178a6, testRegionalIndicatorParityAcrossLeaves failed twice. Inserting or deleting one indicator before 4096 flags shifted pairing across leaf boundaries. Two adjacent Characters can still count as two after their boundary moves. Repartition the affected indicator run together.
 
 DEF-025 verification. The new rejection test failed on all four entry points before the fix. Validate original ranges before capture and callbacks. The exhaustive 120-span fixture now distinguishes scalar boundaries from rejected endpoints. Discard invalid AppKit staging only at commit.
+
+### DEF-027: Indicator repair misses pasted runs and moves raw suffixes — `fixed`
+
+At 59dc7b3, testFlagPasteAfterUnpairedIndicator failed twice. A paste of 512 paired flags following a single indicator at a seam left the next seam invalid. Include the leading unpaired indicator in the splice. Raw deletion of 1..<2 in 🎉🇩🇪x plus padding yielded x🇩🇪. Reinsert at the actual deletion start derived from the removed length.

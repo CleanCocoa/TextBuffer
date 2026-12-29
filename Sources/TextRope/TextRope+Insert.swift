@@ -4,10 +4,13 @@ extension TextRope {
         precondition(utf16Offset >= 0 && utf16Offset <= utf16Count, "insert offset \(utf16Offset) out of range 0...\(utf16Count)")
         if string.isEmpty { return }
         let suffix = indicatorSuffix(at: utf16Offset)
-        if !suffix.isEmpty {
-            deleteSplice(in: utf16Offset..<(utf16Offset + suffix.utf16.count))
+        let prefix = unpairedIndicator(before: utf16Offset, joining: string)
+        let start = utf16Offset - prefix.utf16.count
+        if !suffix.isEmpty || !prefix.isEmpty {
+            deleteSplice(in: start..<(utf16Offset + suffix.utf16.count))
         }
-        let string = suffix.isEmpty ? string : string + suffix
+        let utf16Offset = start
+        let string = suffix.isEmpty && prefix.isEmpty ? string : prefix + string + suffix
         ensureUnique()
         if root.isLeaf {
             spliceIntoLeaf(root, at: utf16Offset, content: string)

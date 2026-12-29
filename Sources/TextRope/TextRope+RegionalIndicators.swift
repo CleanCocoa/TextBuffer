@@ -19,3 +19,16 @@ extension TextRope {
         return result
     }
 }
+
+extension TextRope {
+    func unpairedIndicator(before offset: Int, joining text: String) -> String {
+        guard !root.isLeaf, offset >= 2, let first = text.unicodeScalars.first,
+              (0x1F1E6...0x1F1FF).contains(first.value) else { return "" }
+        let position = findLeaf(utf16Offset: offset - 2)
+        let chunk = position.node.chunk
+        let index = String.Index(utf16Offset: position.offsetInLeaf, in: chunk)
+        guard String.Index(index, within: chunk) != nil,
+              (0x1F1E6...0x1F1FF).contains(chunk.unicodeScalars[index].value) else { return "" }
+        return String(chunk.unicodeScalars[index])
+    }
+}

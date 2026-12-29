@@ -7,8 +7,10 @@ extension TextRope {
         precondition(utf16Range.upperBound <= utf16Count, "delete range end \(utf16Range.upperBound) exceeds utf16Count \(utf16Count)")
         if utf16Range.isEmpty { return }
         let suffix = indicatorSuffix(at: utf16Range.upperBound)
-        deleteSplice(in: utf16Range.lowerBound..<(utf16Range.upperBound + suffix.utf16.count))
-        if !suffix.isEmpty { insert(suffix, at: min(utf16Range.lowerBound, utf16Count)) }
+        let end = utf16Range.upperBound + suffix.utf16.count
+        let remainingTail = utf16Count - end
+        deleteSplice(in: utf16Range.lowerBound..<end)
+        if !suffix.isEmpty { insert(suffix, at: utf16Count - remainingTail) }
     }
 
     mutating func deleteSplice(in utf16Range: Range<Int>) {

@@ -471,3 +471,16 @@ extension TextRopeInsertTests {
         XCTAssertEqual(original.content, flags)
     }
 }
+
+extension TextRopeInsertTests {
+    func testFlagPasteAfterUnpairedIndicator() {
+        let prefix = String(repeating: "a", count: 2044) + "🇦"
+        let tail = String(repeating: "b", count: 2048)
+        var rope = TextRope(prefix + tail)
+        rope.insert(String(repeating: "🇩🇪", count: 512), at: 2046)
+        XCTAssertEqual(leafSeamViolations(in: rope.root), [])
+        var raw = TextRope("🎉🇩🇪x" + tail)
+        raw.delete(in: 1..<2)
+        XCTAssertEqual(raw.content, "🇩🇪x" + tail)
+    }
+}
