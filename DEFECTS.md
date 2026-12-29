@@ -243,3 +243,22 @@ At c63f4df, replace 2..<3 in a🎉 with x. Swift removes both units, then the in
 ### DEF-024: Split-surrogate deletes and replacements replay at the requested offset — `fixed`
 
 At c63f4df, delete the trailing half of 🎉 in a🎉b. Undo yielded ab🎉. Replacing the same span with x produced abx by the specified delete-then-insert order, but redo gave abx🎉. An empty replacement range between the halves duplicated x on redo. Six red assertions in testHalfSurrogateEdits_ReplayActualRopeSpan. ReplaySpan rounds both ends down as the rope does and preserves the intervening BMP scalar when the subsequent insert steps past it.
+
+## Editing boundaries (2026-12-29)
+
+**Decision, pending implementation.** Ordinary editor commands operate on whole Swift Characters. A skin tone picker replaces the complete emoji. Deliberate lower-level edits may address individual Unicode scalars inside a Character. Reject a text mutation through the throwing buffer API if either UTF-16 endpoint splits a surrogate pair, including a zero-length insertion point. Throw `BufferAccessFailure` before changing text, selection, undo or redo. Keep composed reads and exact undo payloads separate. This settles the direction raised in the 28 December journal. The raw, nonthrowing TextRope API and AppKit input method handling need separate integration checks.
+
+### DEF-025: Deleting half a surrogate can strand the caret beyond the document — `open`
+
+Reproduced at `48b99e5` with this failing check.
+
+```swift
+let buffer = RopeBuffer("a🎉")
+buffer.setInsertionLocation(3)
+try buffer.delete(in: NSRange(location: 2, length: 1))
+assert(buffer.range.contains(buffer.selectedRange))
+```
+
+Actual selection was {2, 0} in document {0, 1}. The rope removed both units. RopeBuffer subtracted the requested one unit from the caret. The new rejection test should expect unchanged a🎉 and caret 3, with redo still available. Cover both endpoints, all three reference buffers, SendableRopeBuffer and undo wrappers. Migrate the current half-pair success tests in EditorResilienceTests with the contract change. Exercise transferred histories before tightening replay because OperationLog treats replay errors as invariant failures.
+
+**Separate editor concern.** Deleting X from `\rX\n` with the caret at 2 produced CRLF and caret 1, inside the new Character. Removing the first regional indicator from 🇩🇪🇫🇷 with the caret at 4 produced caret 2 with boundaries 0, 4, 6. Both edits were scalar-aligned and undo restored the original UTF-16 and caret. Resolve visible selections against the resulting text with the editor's movement direction. Preserve exact scalar ranges for inverse operations. Check marked text and cancellation in a live input method before applying any caret adjustment during composition.
