@@ -84,7 +84,14 @@ private func isStarvationJustified(combined: String) -> Bool {
     let low = max(TextRope.Node.minChunkUTF8, count - TextRope.Node.maxChunkUTF8)
     let high = min(TextRope.Node.maxChunkUTF8, count - TextRope.Node.minChunkUTF8)
     guard low <= high else { return true }
-    return TextRope.Node.boundary(in: combined[...], nearest: (count + 1) / 2, within: low...high) == nil
+    // Enumerate the legal boundaries independently of the split-point search.
+    var offset = 0
+    for character in combined {
+        offset += character.utf8.count
+        if offset > high { return true }
+        if offset >= low { return false }
+    }
+    return true
 }
 
 /// ADR-012: chunk seams always fall on `Character` boundaries. A seam inside a grapheme
@@ -118,11 +125,15 @@ private func summaryViolations(in node: TextRope.Node) -> [String] {
     var violations: [String] = []
     var expected = TextRope.Summary.zero
     if node.isLeaf {
-        expected = TextRope.Summary.of(node.chunk)
+        expected.utf8 = node.chunk.utf8.count
+        expected.utf16 = node.chunk.utf16.count
+        for byte in node.chunk.utf8 where byte == 10 { expected.lines += 1 }
     } else {
         for child in node.children {
             violations += summaryViolations(in: child)
-            expected.add(child.summary)
+            expected.utf8 += child.summary.utf8
+            expected.utf16 += child.summary.utf16
+            expected.lines += child.summary.lines
         }
     }
     if node.summary != expected {
