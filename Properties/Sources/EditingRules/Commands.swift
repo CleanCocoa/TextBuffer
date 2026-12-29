@@ -195,7 +195,8 @@ private func apply(_ step: Step, to editor: inout some CharacterEditing, _ model
         let valid = model.perform(command)
         do {
             try editor.perform(command)
-        } catch where !valid {
+        } catch {
+            if valid { throw error }
             return
         }
         guard valid else { throw RuleFailure("\(type(of: editor)) accepted \(command) in \(model.state)") }
