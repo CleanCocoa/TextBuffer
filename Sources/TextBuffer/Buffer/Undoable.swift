@@ -214,6 +214,8 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
     /// Wrapping changes inside `block` in a modification request to bundle updates.
     ///
     /// Treats `block` as a single undoable action group. See ``undoGrouping(actionName:undoingSelectionChanges:_:)``
+    /// If the text view records its own undo, use its manager here too or disable
+    /// native undo. Two independent histories cannot safely replay the same edit.
     /// Only edits through this buffer can be undone, not those `block` makes directly in the base buffer.
     ///
     /// - Throws: ``BufferAccessFailure`` if changes to `affectedRange` are not permitted.
@@ -223,6 +225,12 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
             assertionFailure("Undoable buffer used without UndoManager")
             return try base.modifying(affectedRange: affectedRange, block)
         }
+        #if os(macOS)
+        if let view = (base as? NSTextViewBuffer)?.textView, view.allowsUndo,
+           let native = view.undoManager, native !== undoManager, native.isUndoRegistrationEnabled {
+            throw BufferAccessFailure.modificationForbidden(in: affectedRange)
+        }
+        #endif
         undoManager.beginUndoGrouping()
         defer { undoManager.endUndoGrouping() }
         return try base.modifying(affectedRange: affectedRange, block)
