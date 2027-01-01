@@ -125,6 +125,7 @@ open class NSTextViewBuffer: @MainActor Buffer, @MainActor TextAnalysisCapable {
 
     /// Wraps `block` in `shouldChangeText(in:replacementString:)`/`didChangeText()` with a `nil`
     /// replacement string — the AppKit contract for an attribute-only change.
+    /// During input composition the request is refused so the input method retains its marked range.
     ///
     /// - Warning: Character mutations inside `block` make an attached
     ///   ``NSTextViewOperationLogBridge`` discard its history. Reserve this method for
@@ -133,7 +134,7 @@ open class NSTextViewBuffer: @MainActor Buffer, @MainActor TextAnalysisCapable {
     @inlinable
     open func modifying<T>(affectedRange: NSRange, _ block: () -> T) throws(BufferAccessFailure) -> T {
         try textView.nsMutableString.validateEdit(affectedRange)
-        guard textView.shouldChangeText(in: affectedRange, replacementString: nil) else {
+        guard !textView.hasMarkedText(), textView.shouldChangeText(in: affectedRange, replacementString: nil) else {
             throw BufferAccessFailure.modificationForbidden(in: affectedRange)
         }
         defer { textView.didChangeText() }
