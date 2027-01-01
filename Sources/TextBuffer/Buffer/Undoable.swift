@@ -55,14 +55,15 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
     public var selectedRange: Base.Range {
         get { base.selectedRange }
         set {
+            guard isRestoringSelection else {
+                base.selectedRange = newValue
+                return
+            }
             guard let undoManager
             else { preconditionFailure("Undoable buffer used without UndoManager") }
 
             let oldSelection = base.selectedRange
-
             base.selectedRange = newValue
-
-            guard isRestoringSelection else { return }
 
             undoManager.beginUndoGrouping()
             undoManager.registerUndo(withTarget: self) { undoableBuffer in

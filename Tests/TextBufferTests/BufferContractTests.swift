@@ -223,6 +223,16 @@ final class BufferContractTests: XCTestCase {
     }
     #endif
 
+    #if os(macOS)
+    func testSelectingInAViewWithoutAnUndoManager() {
+        let view = textView("abcd")
+        XCTAssertNil(view.textView.undoManager)
+        let buffer = Undoable(view)
+        buffer.select(NSRange(location: 1, length: 2))
+        XCTAssertEqual(buffer.selectedRange, NSRange(location: 1, length: 2))
+    }
+    #endif
+
     // MARK: - Undo
 
     func testUndoAndRedoRestoreEachEdit() throws {
