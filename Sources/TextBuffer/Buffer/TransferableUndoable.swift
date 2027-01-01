@@ -52,7 +52,7 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
     }
 
     public func insert(_ content: String, at location: Int) throws(BufferAccessFailure) {
-        try base.validateBeforeCapture(NSRange(location: location, length: 0))
+        try prepareEdit(NSRange(location: location, length: 0))
         let needsAutoGroup = !log.isGrouping
         if needsAutoGroup {
             log.beginUndoGroup(selectionBefore: base.selectedRange)
@@ -61,11 +61,11 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
             if needsAutoGroup { log.finishEdit(selectionAfter: base.selectedRange) }
         }
         try base.insert(content, at: location)
-        record(BufferOperation(kind: .insert(content: content, at: location)))
+        log.record(BufferOperation(kind: .insert(content: content, at: location)))
     }
 
     public func delete(in deletedRange: NSRange) throws(BufferAccessFailure) {
-        try base.validateBeforeCapture(deletedRange)
+        try prepareEdit(deletedRange)
         let needsAutoGroup = !log.isGrouping
         if needsAutoGroup {
             log.beginUndoGroup(selectionBefore: base.selectedRange)
@@ -75,11 +75,11 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
         }
         let oldContent = try base.contentForUndo(in: deletedRange)
         try base.delete(in: deletedRange)
-        record(BufferOperation(kind: .delete(range: deletedRange, deletedContent: oldContent)))
+        log.record(BufferOperation(kind: .delete(range: deletedRange, deletedContent: oldContent)))
     }
 
     public func replace(range replacementRange: NSRange, with content: String) throws(BufferAccessFailure) {
-        try base.validateBeforeCapture(replacementRange)
+        try prepareEdit(replacementRange)
         let needsAutoGroup = !log.isGrouping
         if needsAutoGroup {
             log.beginUndoGroup(selectionBefore: base.selectedRange)
@@ -89,36 +89,49 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
         }
         let oldContent = try base.contentForUndo(in: replacementRange)
         try base.replace(range: replacementRange, with: content)
-        record(BufferOperation(kind: .replace(range: replacementRange, oldContent: oldContent, newContent: content)))
+        log.record(BufferOperation(kind: .replace(range: replacementRange, oldContent: oldContent, newContent: content)))
     }
 
-    // A block can write directly to the base, so its recorded operations
-    // alone cannot tell us how far the right edge has moved.
-    private struct Scope {
-        let start: Int
-        let trailingLength: Int
-        var escaped = false
-    }
-    private var scopes: [Scope] = []
+    // The text on either side of the current scope is still untouched.
+    // Track the suffix length because direct edits can move the right edge.
+    private final class Scope {
+        var original: String
+        var start: Int
+        var suffix: Int
 
-    private func record(_ operation: BufferOperation) {
-        log.record(operation)
-        guard !scopes.isEmpty, operation.changesText else { return }
-        let edit = operation.replacement
-        let end = edit.location + edit.new.utf16.count
-        for i in scopes.indices {
-            if edit.location < scopes[i].start || end > base.range.length - scopes[i].trailingLength {
-                scopes[i].escaped = true
-            }
+        init(original: String, start: Int, suffix: Int) {
+            self.original = original
+            self.start = start
+            self.suffix = suffix
+        }
+    }
+    private var scope: Scope?
+
+    private func prepareEdit(_ range: NSRange) throws(BufferAccessFailure) {
+        try base.validateBeforeCapture(range)
+        guard let scope else { return }
+        if range.location < scope.start {
+            let prefix = NSRange(location: range.location, length: scope.start - range.location)
+            scope.original = try base.contentForUndo(in: prefix) + scope.original
+            scope.start = range.location
+        }
+        let end = base.range.length - scope.suffix
+        if range.endLocation > end {
+            let extra = NSRange(location: end, length: range.endLocation - end)
+            scope.original += try base.contentForUndo(in: extra)
+            scope.suffix -= extra.length
         }
     }
 
     /// Treats `block` as a single undoable action group. Without a text change it leaves the history alone.
     ///
-    /// If writing directly to the base, keep all changes within `affectedRange`.
+    /// Keep direct writes to the base within the announced `affectedRange`.
     /// For edits outside it, use only this wrapper so each edit can be replayed.
     public func modifying<T>(affectedRange: NSRange, _ block: () -> T) throws(BufferAccessFailure) -> T {
-        try base.validateBeforeCapture(affectedRange)
+        try prepareEdit(affectedRange)
+        if scope != nil {
+            return try base.modifying(affectedRange: affectedRange, block)
+        }
         let needsAutoGroup = !log.isGrouping
         if needsAutoGroup {
             log.beginUndoGroup(selectionBefore: base.selectedRange)
@@ -126,30 +139,21 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
         defer {
             if needsAutoGroup { log.finishEdit(selectionAfter: base.selectedRange) }
         }
-        let oldContent = try base.contentForUndo(in: affectedRange)
-        let oldLength = base.range.length
+        let capture = Scope(original: try base.contentForUndo(in: affectedRange),
+                            start: affectedRange.location, suffix: base.range.length - affectedRange.endLocation)
         let recordedBefore = log.openOperationCount
-        scopes.append(Scope(start: affectedRange.location, trailingLength: oldLength - affectedRange.endLocation))
-        defer { scopes.removeLast() }
+        scope = capture
+        defer { scope = nil }
         let result = try base.modifying(affectedRange: affectedRange, block)
-        // An out-of-scope edit requires the original operations. Otherwise
-        // the range captures both direct and wrapped edits exactly once.
-        guard scopes.last?.escaped == false else { return result }
-        let newLength = base.range.length
-        let lengthDelta = newLength - oldLength
-        let newAffectedLength = affectedRange.length + lengthDelta
-        let newContent: String
-        do {
-            newContent = try base.contentForUndo(in: NSRange(location: affectedRange.location, length: newAffectedLength))
-        } catch {
-            preconditionFailure("TransferableUndoable invariant violated: failed to read back modified range — \(error)")
-        }
-        let change = BufferOperation(kind: .replace(range: affectedRange, oldContent: oldContent, newContent: newContent))
+        let before = NSRange(location: capture.start, length: capture.original.utf16.count)
+        let after = NSRange(location: capture.start, length: base.range.length - capture.suffix - capture.start)
+        let newContent = try base.contentForUndo(in: after)
+        let change = BufferOperation(kind: .replace(range: before, oldContent: capture.original, newContent: newContent))
         // Preserve the smaller operations when they explain the entire
         // change. Replacing the whole span would strip untouched attributes.
         if change.changesText, log.matches(change, from: recordedBefore) { return result }
         log.discardOpenOperations(from: recordedBefore)
-        if change.changesText { record(change) }
+        if change.changesText { log.record(change) }
         return result
     }
 }

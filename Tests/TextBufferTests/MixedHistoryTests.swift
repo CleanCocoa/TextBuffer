@@ -56,3 +56,20 @@ extension MixedHistoryTests {
         XCTAssertEqual(buffer.content, "😀")
     }
 }
+
+extension MixedHistoryTests {
+    func testWrappedEditBeyondTheAnnouncedRangeDoesNotHideDirectEdit() throws {
+        let base = MutableStringBuffer("abcd")
+        let buffer = TransferableUndoable(base)
+        let first = NSRange(location: 0, length: 1)
+        try buffer.modifying(affectedRange: first) {
+            try! base.replace(range: first, with: "x")
+            try! buffer.replace(range: NSRange(location: 3, length: 1), with: "y")
+        }
+        XCTAssertEqual(buffer.content, "xbcy")
+        buffer.undo()
+        XCTAssertEqual(buffer.content, "abcd")
+        buffer.redo()
+        XCTAssertEqual(buffer.content, "xbcy")
+    }
+}
