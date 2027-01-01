@@ -62,13 +62,8 @@ public struct OperationLog: Sendable, Equatable {
     /// Number of operations in the innermost open group, 0 without one.
     var openOperationCount: Int { groupingStack.last?.operations.count ?? 0 }
 
-    /// Removes the operations of the innermost open group from `index` on unless one of them changed text.
-    /// - Returns: Whether the operations remain because they changed text.
-    mutating func keepOpenOperationsIfTextChanged(from index: Int) -> Bool {
-        guard let group = groupingStack.last else { return false }
-        if group.operations[index...].contains(where: \.changesText) { return true }
+    mutating func discardOpenOperations(from index: Int) {
         groupingStack[groupingStack.count - 1].operations.removeSubrange(index...)
-        return false
     }
 
     @inlinable @inline(__always)
