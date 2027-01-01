@@ -315,4 +315,37 @@ final class BufferContractTests: XCTestCase {
             assertState(buffer, "Za🎉", kind.name)
         }
     }
+
+    func testEditsInsideModifyingUndoAsOneStep() throws {
+        try assertEditsInsideModifyingUndo(Undoable(MutableStringBuffer("abcd")))
+        try assertEditsInsideModifyingUndo(Undoable(RopeBuffer("abcd")))
+        try assertEditsInsideModifyingUndo(TransferableUndoable(MutableStringBuffer("abcd")))
+        try assertEditsInsideModifyingUndo(TransferableUndoable(RopeBuffer("abcd")))
+        #if os(macOS)
+        try assertEditsInsideModifyingUndo(Undoable(textView("abcd"), undoManager: manualUndoManager()))
+        try assertEditsInsideModifyingUndo(TransferableUndoable(textView("abcd")))
+        #endif
+    }
+
+    private func assertEditsInsideModifyingUndo<Kind: ContractHistoryBuffer & AnyObject>(
+        _ buffer: Kind, line: UInt = #line
+    ) throws {
+        var buffer = buffer
+        let wrapper = buffer
+        func run(_ edits: [ContractEdit], expecting text: String) throws {
+            try buffer.modifying(affectedRange: NSRange(location: 0, length: 2)) {
+                var inner = wrapper
+                do { for edit in edits { try inner.apply(edit) } } catch { XCTFail("\(error)", line: line) }
+            }
+            assertState(buffer, text, "\(Kind.self) edited", line: line)
+            buffer.undoStep()
+            assertState(buffer, "abcd", "\(Kind.self) undone", line: line)
+            buffer.redoStep()
+            assertState(buffer, text, "\(Kind.self) redone", line: line)
+            buffer.undoStep()
+        }
+        try run([.insert("XY", at: 1)], expecting: "aXYbcd")
+        try run([.delete(NSRange(location: 0, length: 1)), .insert("é", at: 1)], expecting: "bécd")
+        try run([.delete(NSRange(location: 0, length: 4))], expecting: "")
+    }
 }

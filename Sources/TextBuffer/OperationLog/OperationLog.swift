@@ -59,6 +59,9 @@ public struct OperationLog: Sendable, Equatable {
         groupingStack[groupingStack.count - 1].operations.append(operation)
     }
 
+    /// Number of operations in the innermost open group, 0 without one.
+    var openOperationCount: Int { groupingStack.last?.operations.count ?? 0 }
+
     @inlinable @inline(__always)
     public var canUndo: Bool { cursor > 0 }
 
