@@ -360,3 +360,15 @@ On d62bd11 pass `NSTextStorage(string: text).string` to `TextRope(_:)`. In a deb
 ### DEF-043: Replacing a Character with itself can become an undo step — `fixed`
 
 Found by the first long coverage-guided run on 5ef2430, minimized by hand. In e + U+0301 + U+200D + é call `replaceCharacter(at: .start, with:)` with the first Character itself. The text stayed right, but an empty step was recorded and redo was lost, against ADR-015. The comparison used `content(in:)`, which expands to Foundation's composed sequences and returned the é as well. It now reads exactly the replaced range. The input `[18,51,14,81,249,51,14,125,121,35]` for the rule `commands` failed the same way. See `testIdenticalReplacementBesideJoinerPreservesRedo`.
+
+## Contract shared by all buffers (2027-01-01)
+
+`BufferContractTests` runs one table against the plain buffers, both undo wrappers around each of them and `SendableRopeBuffer`.
+
+### DEF-044: TransferableUndoable records an edit inside modifying twice — `fixed`
+
+In `abcd` call `modifying(affectedRange: {0, 2})` on a `TransferableUndoable` and insert `XY` at 1 through the same wrapper inside the block. Undo gave `ad`, redo `aXYbYd`. The insertion recorded itself and `modifying` recorded the whole range again, so undo removed the text twice. `modifying` now records only when the block recorded nothing. See `testEditsInsideModifyingUndoAsOneStep`.
+
+### DEF-045: Selecting through Undoable traps without an undo manager — `fixed`
+
+`Undoable(NSTextViewBuffer)` asks the text view for its undo manager, which is nil outside a window. Setting `selectedRange` stopped the process, also in release builds, although it records nothing unless selection changes are being recorded. It now asks for the manager only then. Edits still require one. See `testSelectingInAViewWithoutAnUndoManager`.

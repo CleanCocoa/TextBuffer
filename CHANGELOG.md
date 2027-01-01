@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Undo no longer damages the text after an edit through a `TransferableUndoable` inside its own `modifying(affectedRange:_:)` block. The edit was recorded twice.
+- Selecting through an `Undoable` text view buffer no longer traps when the view has no undo manager, for example outside a window.
+
 ## 0.13.0 - 2026-12-31
 
 ### Breaking changes since 0.12.0
