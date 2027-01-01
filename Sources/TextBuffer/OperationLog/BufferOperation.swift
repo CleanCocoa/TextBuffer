@@ -24,12 +24,17 @@ public struct BufferOperation: Sendable, Equatable {
         self.kind = kind
     }
 
-    var changesText: Bool {
+    var replacement: (location: Int, old: String, new: String) {
         switch kind {
-        case .insert(let content, _): return !content.isEmpty
-        case .delete(_, let deletedContent): return !deletedContent.isEmpty
-        case .replace(_, let oldContent, let newContent): return !oldContent.utf8.elementsEqual(newContent.utf8)
+        case .insert(let text, let location): return (location, "", text)
+        case .delete(let range, let text): return (range.location, text, "")
+        case .replace(let range, let old, let new): return (range.location, old, new)
         }
+    }
+
+    var changesText: Bool {
+        let edit = replacement
+        return !edit.old.utf8.elementsEqual(edit.new.utf8)
     }
 }
 

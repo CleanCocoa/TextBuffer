@@ -104,17 +104,10 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
     private func record(_ operation: BufferOperation) {
         log.record(operation)
         guard !scopes.isEmpty, operation.changesText else { return }
-        let written: NSRange
-        switch operation.kind {
-        case .insert(let text, let location):
-            written = NSRange(location: location, length: text.utf16.count)
-        case .delete(let range, _):
-            written = NSRange(location: range.location, length: 0)
-        case .replace(let range, _, let text):
-            written = NSRange(location: range.location, length: text.utf16.count)
-        }
+        let edit = operation.replacement
+        let end = edit.location + edit.new.utf16.count
         for i in scopes.indices {
-            if written.location < scopes[i].start || written.endLocation > base.range.length - scopes[i].trailingLength {
+            if edit.location < scopes[i].start || end > base.range.length - scopes[i].trailingLength {
                 scopes[i].escaped = true
             }
         }
@@ -142,7 +135,6 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
         // An out-of-scope edit requires the original operations. Otherwise
         // the range captures both direct and wrapped edits exactly once.
         guard scopes.last?.escaped == false else { return result }
-        log.discardOpenOperations(from: recordedBefore)
         let newLength = base.range.length
         let lengthDelta = newLength - oldLength
         let newAffectedLength = affectedRange.length + lengthDelta
@@ -153,6 +145,10 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
             preconditionFailure("TransferableUndoable invariant violated: failed to read back modified range — \(error)")
         }
         let change = BufferOperation(kind: .replace(range: affectedRange, oldContent: oldContent, newContent: newContent))
+        // Preserve the smaller operations when they explain the entire
+        // change. Replacing the whole span would strip untouched attributes.
+        if change.changesText, log.matches(change, from: recordedBefore) { return result }
+        log.discardOpenOperations(from: recordedBefore)
         if change.changesText { record(change) }
         return result
     }

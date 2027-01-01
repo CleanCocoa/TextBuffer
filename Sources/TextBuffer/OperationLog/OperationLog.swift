@@ -62,6 +62,23 @@ public struct OperationLog: Sendable, Equatable {
     /// Number of operations in the innermost open group, 0 without one.
     var openOperationCount: Int { groupingStack.last?.operations.count ?? 0 }
 
+    /// Reconstruct the announced span using only logged edits. The removed
+    /// units must match too, otherwise undo would put back different text.
+    func matches(_ change: BufferOperation, from index: Int) -> Bool {
+        guard let group = groupingStack.last, group.operations.count > index else { return false }
+        let span = change.replacement
+        var units = Array(span.old.utf16)
+        for operation in group.operations[index...] {
+            let edit = operation.replacement
+            let start = edit.location - span.location
+            let end = start + edit.old.utf16.count
+            guard start >= 0, end <= units.count,
+                  units[start..<end].elementsEqual(edit.old.utf16) else { return false }
+            units.replaceSubrange(start..<end, with: edit.new.utf16)
+        }
+        return units.elementsEqual(span.new.utf16)
+    }
+
     mutating func discardOpenOperations(from index: Int) {
         groupingStack[groupingStack.count - 1].operations.removeSubrange(index...)
     }
