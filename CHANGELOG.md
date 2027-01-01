@@ -4,7 +4,8 @@
 
 ### Fixed
 
-- Undo no longer damages the text after an edit through a `TransferableUndoable` inside its own `modifying(affectedRange:_:)` block. The edit was recorded twice.
+- Undo no longer damages the text after an edit through a `TransferableUndoable` inside its own `modifying(affectedRange:_:)` block. The edit was recorded twice. A block must still not mix such edits with direct edits of the base buffer.
+- `TransferableUndoable.modifying(affectedRange:_:)` no longer adds an undo step or drops redo when the text stays the same.
 - Selecting through an `Undoable` text view buffer no longer traps when the view has no undo manager, for example outside a window.
 
 ## 0.13.0 - 2026-12-31

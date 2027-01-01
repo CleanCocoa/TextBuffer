@@ -23,6 +23,14 @@ public struct BufferOperation: Sendable, Equatable {
     public init(kind: Kind) {
         self.kind = kind
     }
+
+    var changesText: Bool {
+        switch kind {
+        case .insert(let content, _): return !content.isEmpty
+        case .delete(_, let deletedContent): return !deletedContent.isEmpty
+        case .replace(_, let oldContent, let newContent): return !oldContent.utf8.elementsEqual(newContent.utf8)
+        }
+    }
 }
 
 extension BufferOperation.Kind {

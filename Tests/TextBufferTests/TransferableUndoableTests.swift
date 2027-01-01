@@ -200,4 +200,67 @@ final class TransferableUndoableTests: XCTestCase {
         buffer.redo()
         XCTAssertEqual(buffer.content, "Goodbye World")
     }
+
+    // MARK: - Direct base edits inside modifying
+
+    private let firstTwo = NSRange(location: 0, length: 2)
+
+    private func assertBaseEditUndoes(
+        line: UInt = #line, _ edit: (TransferableUndoable<MutableStringBuffer>, MutableStringBuffer) -> Void
+    ) {
+        let base = MutableStringBuffer("abcd")
+        let buffer = TransferableUndoable(base)
+        edit(buffer, base)
+        XCTAssertEqual(buffer.content, "aXYbcd", line: line)
+        buffer.undo()
+        XCTAssertEqual(buffer.content, "abcd", line: line)
+        buffer.redo()
+        XCTAssertEqual(buffer.content, "aXYbcd", line: line)
+    }
+
+    func testBaseEditBesideOperationsThatChangeNothingIsUndone() {
+        assertBaseEditUndoes { buffer, base in
+            try! buffer.modifying(affectedRange: firstTwo) {
+                try! buffer.modifying(affectedRange: firstTwo) {}
+                try! base.insert("XY", at: 1)
+            }
+        }
+        assertBaseEditUndoes { buffer, base in
+            try! buffer.modifying(affectedRange: firstTwo) {
+                try! base.insert("XY", at: 1)
+                try! buffer.modifying(affectedRange: firstTwo) {}
+            }
+        }
+        assertBaseEditUndoes { buffer, base in
+            try! buffer.modifying(affectedRange: firstTwo) {
+                try! buffer.insert("", at: 0)
+                try! buffer.replace(range: NSRange(location: 3, length: 1), with: "d")
+                try! base.insert("XY", at: 1)
+            }
+        }
+        assertBaseEditUndoes { buffer, base in
+            try! buffer.modifying(affectedRange: firstTwo) {
+                try! base.insert("XY", at: 1)
+                try! buffer.insert("", at: 6)
+            }
+        }
+    }
+
+    func testBaseEditAfterAnotherEditInTheSameGroupIsUndone() {
+        assertBaseEditUndoes { buffer, base in
+            buffer.undoGrouping {
+                try! buffer.insert("X", at: 1)
+                try! buffer.modifying(affectedRange: firstTwo) { try! base.insert("Y", at: 2) }
+            }
+        }
+    }
+
+    func testModifyingWithoutTextChangeKeepsRedo() {
+        let buffer = TransferableUndoable(MutableStringBuffer("ab"))
+        try! buffer.insert("X", at: 2)
+        buffer.undo()
+        try! buffer.modifying(affectedRange: firstTwo) {}
+        buffer.redo()
+        XCTAssertEqual(buffer.content, "abX")
+    }
 }

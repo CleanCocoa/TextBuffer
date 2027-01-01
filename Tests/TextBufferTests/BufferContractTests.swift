@@ -3,7 +3,7 @@
 import XCTest
 import TextBuffer
 
-/// What every kind of buffer promises alike. Each row runs against each entry of ``ContractKinds``.
+/// What buffers promise alike: reading and editing for all ``ContractKinds``, undo for those with a history.
 @MainActor
 final class BufferContractTests: XCTestCase {
     /// UTF-16 offsets: a 0, 🎉 1-2, e 3, combining accent 4, CR 5, LF 6, b 7.
@@ -211,8 +211,8 @@ final class BufferContractTests: XCTestCase {
     }
 
     #if os(macOS)
-    /// AppKit widens a selection to whole composed characters. Other buffers keep it as set.
-    func testOnlyTextViewsWidenASelectionThatCutsACharacter() {
+    /// Other buffers keep the selection as set.
+    func testOnlyTextViewsWidenASelectionThatStartsInsideAnEmoji() {
         let half = NSRange(location: 2, length: 1)
         for kind in ContractKinds.all {
             var buffer = kind.make(mixed)

@@ -92,7 +92,7 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
         log.record(BufferOperation(kind: .replace(range: replacementRange, oldContent: oldContent, newContent: content)))
     }
 
-    /// Treats `block` as a single undoable action group.
+    /// Treats `block` as a single undoable action group. Without a text change it leaves the history alone.
     ///
     /// Inside `block` change the text either through this buffer, or directly in the base buffer and only within `affectedRange`. Undo cannot restore a mix of both.
     public func modifying<T>(affectedRange: NSRange, _ block: () -> T) throws(BufferAccessFailure) -> T {
@@ -108,7 +108,7 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
         let oldLength = base.range.length
         let recordedBefore = log.openOperationCount
         let result = try base.modifying(affectedRange: affectedRange, block)
-        guard log.openOperationCount == recordedBefore else { return result }
+        guard !log.keepOpenOperationsIfTextChanged(from: recordedBefore) else { return result }
         let newLength = base.range.length
         let lengthDelta = newLength - oldLength
         let newAffectedLength = affectedRange.length + lengthDelta
@@ -118,7 +118,8 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
         } catch {
             preconditionFailure("TransferableUndoable invariant violated: failed to read back modified range — \(error)")
         }
-        log.record(BufferOperation(kind: .replace(range: affectedRange, oldContent: oldContent, newContent: newContent)))
+        let change = BufferOperation(kind: .replace(range: affectedRange, oldContent: oldContent, newContent: newContent))
+        if change.changesText { log.record(change) }
         return result
     }
 }

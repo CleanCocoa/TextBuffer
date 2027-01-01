@@ -367,7 +367,7 @@ Found by the first long coverage-guided run on 5ef2430, minimized by hand. In e 
 
 ### DEF-044: TransferableUndoable records an edit inside modifying twice — `fixed`
 
-In `abcd` call `modifying(affectedRange: {0, 2})` on a `TransferableUndoable` and insert `XY` at 1 through the same wrapper inside the block. Undo gave `ad`, redo `aXYbYd`. The insertion recorded itself and `modifying` recorded the whole range again, so undo removed the text twice. `modifying` now records only when the block recorded nothing. See `testEditsInsideModifyingUndoAsOneStep`.
+In `abcd` call `modifying(affectedRange: {0, 2})` on a `TransferableUndoable` and insert `XY` at 1 through the same wrapper inside the block. Undo gave `ad`, redo `aXYbYd`. The insertion recorded itself and `modifying` recorded the whole range again, so undo removed the text twice. `modifying` now records its range only when no operation recorded by the block changed text, and nothing when the text stayed the same. Counting operations alone failed in review: a nested `modifying` without a change hid a direct edit of the base. See `testEditsInsideModifyingUndoAsOneStep` and `testBaseEditBesideOperationsThatChangeNothingIsUndone`.
 
 ### DEF-045: Selecting through Undoable traps without an undo manager — `fixed`
 

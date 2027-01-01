@@ -214,6 +214,7 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
     /// Wrapping changes inside `block` in a modification request to bundle updates.
     ///
     /// Treats `block` as a single undoable action group. See ``undoGrouping(actionName:undoingSelectionChanges:_:)``
+    /// Only edits through this buffer can be undone, not those `block` makes directly in the base buffer.
     ///
     /// - Throws: ``BufferAccessFailure`` if changes to `affectedRange` are not permitted.
     public func modifying<T>(affectedRange: NSRange, _ block: () -> T) throws(BufferAccessFailure) -> T {
