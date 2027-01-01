@@ -36,3 +36,23 @@ final class MixedHistoryTests: XCTestCase {
         XCTAssertEqual(buffer.content, "xbyd")
     }
 }
+
+extension MixedHistoryTests {
+    func testTransientDirectEditChangesWhichOffsetsAreLegal() throws {
+        let base = MutableStringBuffer("ab")
+        let buffer = TransferableUndoable(base)
+        let both = NSRange(location: 0, length: 2)
+        try buffer.modifying(affectedRange: both) {
+            try! buffer.replace(range: both, with: "😀")
+            try! base.replace(range: both, with: "ab")
+            try! buffer.insert("X", at: 1)
+            try! buffer.delete(in: NSRange(location: 1, length: 1))
+            try! base.replace(range: both, with: "😀")
+        }
+        XCTAssertEqual(buffer.content, "😀")
+        buffer.undo()
+        XCTAssertEqual(buffer.content, "ab")
+        buffer.redo()
+        XCTAssertEqual(buffer.content, "😀")
+    }
+}

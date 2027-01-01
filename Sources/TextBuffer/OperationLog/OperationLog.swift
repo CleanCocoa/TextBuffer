@@ -71,10 +71,11 @@ public struct OperationLog: Sendable, Equatable {
         for operation in group.operations[index...] {
             let edit = operation.replacement
             let start = edit.location - span.location
-            let end = start + edit.old.utf16.count
-            guard start >= 0, end <= units.count,
-                  units[start..<end].elementsEqual(edit.old.utf16) else { return false }
-            units.replaceSubrange(start..<end, with: edit.new.utf16)
+            let range = NSRange(location: start, length: edit.old.utf16.count)
+            // Direct edits can temporarily change the legal scalar boundaries.
+            guard (try? range.validateEdit(length: units.count, unit: { units[$0] })) != nil,
+                  units[start..<range.endLocation].elementsEqual(edit.old.utf16) else { return false }
+            units.replaceSubrange(start..<range.endLocation, with: edit.new.utf16)
         }
         return units.elementsEqual(span.new.utf16)
     }
