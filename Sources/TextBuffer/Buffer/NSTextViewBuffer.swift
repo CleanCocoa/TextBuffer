@@ -26,6 +26,9 @@ open class NSTextViewBuffer: @MainActor Buffer, @MainActor TextAnalysisCapable {
 
     public let textView: NSTextView
 
+    @usableFromInline
+    var isRecordingChanges = false
+
     @inlinable
     open var selectedRange: NSRange {
         get { textView.selectedRange }
@@ -139,9 +142,10 @@ open class NSTextViewBuffer: @MainActor Buffer, @MainActor TextAnalysisCapable {
         }
         defer { textView.didChangeText() }
 
-        return wrapAsEditing {
-            return block()
-        }
+        // Each mutation already wraps its storage edit. An extra outer edit
+        // would move the caret again after the mutation has set it.
+        if isRecordingChanges { return block() }
+        return wrapAsEditing(block)
     }
 
     @inlinable // Explicit `open` declaration required so subclasses can override; protocol extension defaults are not overridable.

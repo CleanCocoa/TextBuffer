@@ -5,6 +5,30 @@ import XCTest
 
 @MainActor
 final class TextViewRecordingTests: XCTestCase {
+    func testModifyingPublishesFinalCaretToDelegateDuringRecording() throws {
+        final class Delegate: NSObject, NSTextViewDelegate {
+            var caret: Int?
+            func textDidChange(_ notification: Notification) {
+                caret = (notification.object as? NSTextView)?.selectedRange().location
+            }
+        }
+        let view = NSTextView(usingTextLayoutManager: false)
+        view.string = "ab"
+        let delegate = Delegate()
+        view.delegate = delegate
+        defer { withExtendedLifetime(delegate) {} }
+        let buffer = Undoable(NSTextViewBuffer(textView: view), undoManager: UndoManager())
+        buffer.insertionLocation = 1
+        try buffer.recordingChanges {
+            try buffer.modifying(affectedRange: buffer.range) {
+                try! buffer.insert("!", at: 1)
+            }
+        }
+        XCTAssertEqual(buffer.content, "a!b")
+        XCTAssertEqual(delegate.caret, 2)
+        XCTAssertEqual(buffer.insertionLocation, 2)
+    }
+
     func testUndoCannotConsumePreviousViewEditDuringRecording() throws {
         let view = NSTextView()
         view.string = "ab"

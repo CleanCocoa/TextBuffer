@@ -69,15 +69,18 @@ extension Undoable {
     ///
     /// For NSTextViewBuffer, finish input composition first and use the same
     /// manager as the view when native undo is enabled. Processed storage
-    /// edits include formatting and attachments. A surrounding editing group
-    /// can delay notifications, so keep its boundaries outside this call.
+    /// edits include formatting and attachments. During recording, modifying
+    /// finishes each storage mutation before publishing the caret to delegates.
+    /// A surrounding editing group can delay notifications. Keep its
+    /// boundaries outside this call.
     public func recordingChanges<T>(_ body: () throws -> T) throws -> T {
         #if os(macOS)
-        if let view = (base as? NSTextViewBuffer)?.textView {
+        if let adapter = base as? NSTextViewBuffer {
+            let view = adapter.textView
             guard view.textStorage != nil else {
                 throw BufferAccessFailure.modificationForbidden(in: NSRange(location: 0, length: 0))
             }
-            guard !view.hasMarkedText() else {
+            guard !adapter.isRecordingChanges, !view.hasMarkedText() else {
                 throw BufferAccessFailure.modificationForbidden(in: range)
             }
         }
@@ -103,7 +106,8 @@ extension Undoable {
 
     private func capture<T>(_ history: Recording, _ body: () throws -> T) throws -> T {
         #if os(macOS)
-        if let view = (base as? NSTextViewBuffer)?.textView {
+        if let adapter = base as? NSTextViewBuffer {
+            let view = adapter.textView
             guard let storage = view.textStorage,
                   !view.allowsUndo || view.undoManager?.isUndoRegistrationEnabled != true else {
                 throw BufferAccessFailure.modificationForbidden(in: range)
@@ -114,7 +118,11 @@ extension Undoable {
                 history.edits.append(.attributed(span, text))
             }
             phase = .observingStorage
-            defer { phase = .idle }
+            adapter.isRecordingChanges = true
+            defer {
+                adapter.isRecordingChanges = false
+                phase = .idle
+            }
             return try observer.capture(body)
         }
         #endif
