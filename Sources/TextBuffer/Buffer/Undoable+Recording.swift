@@ -65,6 +65,16 @@ extension Undoable {
     /// edits include formatting and attachments. A surrounding editing group
     /// can delay notifications, so keep its boundaries outside this call.
     public func recordingChanges<T>(_ body: () throws -> T) throws -> T {
+        #if os(macOS)
+        if let view = (base as? NSTextViewBuffer)?.textView {
+            guard view.textStorage != nil else {
+                throw BufferAccessFailure.modificationForbidden(in: NSRange(location: 0, length: 0))
+            }
+            guard !view.hasMarkedText() else {
+                throw BufferAccessFailure.modificationForbidden(in: range)
+            }
+        }
+        #endif
         guard let manager = undoManager, manager.isUndoRegistrationEnabled else {
             throw BufferAccessFailure.modificationForbidden(in: range)
         }
@@ -87,7 +97,7 @@ extension Undoable {
     private func capture<T>(_ history: Recording, _ body: () throws -> T) throws -> T {
         #if os(macOS)
         if let view = (base as? NSTextViewBuffer)?.textView {
-            guard !view.hasMarkedText(), let storage = view.textStorage,
+            guard let storage = view.textStorage,
                   !view.allowsUndo || view.undoManager?.isUndoRegistrationEnabled != true else {
                 throw BufferAccessFailure.modificationForbidden(in: range)
             }

@@ -37,5 +37,26 @@ final class TextViewRecordingTests: XCTestCase {
         }) { XCTAssertTrue($0 is BufferAccessFailure) }
         XCTAssertEqual(view.markedRange(), NSRange(location: 1, length: 2))
     }
+
+    func testUnavailableStorageRefusesBeforeTouchingSelection() {
+        final class View: NSTextView {
+            var detached = false
+            override var textStorage: NSTextStorage? { detached ? nil : super.textStorage }
+        }
+        final class DetachedBuffer: NSTextViewBuffer {
+            override var selectedRange: NSRange {
+                get { XCTFail("No selection to read"); return NSRange(location: 0, length: 0) }
+                set { XCTFail("No selection to restore") }
+            }
+        }
+        let view = View()
+        let buffer = Undoable(DetachedBuffer(textView: view), undoManager: UndoManager())
+        view.detached = true
+        defer { view.detached = false }
+        XCTAssertEqual(buffer.range, NSRange(location: 0, length: 0))
+        XCTAssertThrowsError(try buffer.recordingChanges {
+            XCTFail("No storage to edit")
+        }) { XCTAssertTrue($0 is BufferAccessFailure) }
+    }
 }
 #endif

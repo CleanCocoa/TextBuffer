@@ -33,7 +33,7 @@ open class NSTextViewBuffer: @MainActor Buffer, @MainActor TextAnalysisCapable {
     }
 
     @inlinable
-    open var range: NSRange { NSRange(location: 0, length: textView.nsMutableString.length) }
+    open var range: NSRange { NSRange(location: 0, length: textView.textStorage?.length ?? 0) }
 
     @inlinable
     open var content: String { textView.nsMutableString as String }
