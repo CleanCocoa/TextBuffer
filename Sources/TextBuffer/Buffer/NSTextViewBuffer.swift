@@ -29,10 +29,16 @@ open class NSTextViewBuffer: @MainActor Buffer, @MainActor TextAnalysisCapable {
     @usableFromInline
     var isRecordingChanges = false
 
+    @usableFromInline
+    var pendingSelection: NSRange?
+
     @inlinable
     open var selectedRange: NSRange {
-        get { textView.selectedRange }
-        set { textView.selectedRange = newValue }
+        get { pendingSelection ?? textView.selectedRange }
+        set {
+            if pendingSelection != nil { pendingSelection = newValue }
+            else { textView.selectedRange = newValue }
+        }
     }
 
     @inlinable
@@ -88,8 +94,8 @@ open class NSTextViewBuffer: @MainActor Buffer, @MainActor TextAnalysisCapable {
         try textView.nsMutableString.validateEdit(NSRange(location: location, length: 0))
         let selectedRange = self.selectedRange
         defer {
-            textView.setSelectedRange(selectedRange
-                .shifted(by: location <= selectedRange.location ? content.utf16.count : 0))
+            self.selectedRange = selectedRange
+                .shifted(by: location <= selectedRange.location ? content.utf16.count : 0)
         }
 
         wrapAsEditing {
@@ -102,7 +108,7 @@ open class NSTextViewBuffer: @MainActor Buffer, @MainActor TextAnalysisCapable {
         try textView.nsMutableString.validateEdit(deletedRange)
         let selectedRange = self.selectedRange
         defer {
-            textView.setSelectedRange(selectedRange.subtracting(deletedRange))
+            self.selectedRange = selectedRange.subtracting(deletedRange)
         }
 
         wrapAsEditing {
@@ -116,9 +122,9 @@ open class NSTextViewBuffer: @MainActor Buffer, @MainActor TextAnalysisCapable {
         let selectedRange = self.selectedRange
         defer {
             // Restore the recoverable part of the formerly selected range. By default, when the replaced range overlaps with the text view's selection, it removes the selection and switches to 0-length insertion point.
-            textView.setSelectedRange(selectedRange
+            self.selectedRange = selectedRange
                 .subtracting(replacementRange)
-                .shifted(by: replacementRange.location <= selectedRange.location ? content.utf16.count : 0))
+                .shifted(by: replacementRange.location <= selectedRange.location ? content.utf16.count : 0)
         }
 
         wrapAsEditing {
@@ -142,9 +148,17 @@ open class NSTextViewBuffer: @MainActor Buffer, @MainActor TextAnalysisCapable {
         }
         defer { textView.didChangeText() }
 
-        // Each mutation already wraps its storage edit. An extra outer edit
-        // would move the caret again after the mutation has set it.
-        if isRecordingChanges { return block() }
+        // A group of edits can share original offsets. Keep storage callbacks
+        // outside that group, then publish the caret before didChangeText so
+        // the delegate can move it again without our overwriting its choice.
+        let ownsSelection = isRecordingChanges && pendingSelection == nil
+        if ownsSelection { pendingSelection = textView.selectedRange }
+        defer {
+            if ownsSelection, let final = pendingSelection {
+                pendingSelection = nil
+                if textView.selectedRange != final { textView.selectedRange = final }
+            }
+        }
         return wrapAsEditing(block)
     }
 

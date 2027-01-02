@@ -70,7 +70,7 @@ extension Undoable {
     /// For NSTextViewBuffer, finish input composition first and use the same
     /// manager as the view when native undo is enabled. Processed storage
     /// edits include formatting and attachments. During recording, modifying
-    /// finishes each storage mutation before publishing the caret to delegates.
+    /// finishes its storage edit before publishing the caret to text delegates.
     /// A surrounding editing group can delay notifications. Keep its
     /// boundaries outside this call.
     public func recordingChanges<T>(_ body: () throws -> T) throws -> T {
