@@ -6,6 +6,7 @@ import XCTest
 private final class ClientBuffer: @MainActor Buffer {
     private let text = MutableStringBuffer("ab")
     var didInsert: (() -> Void)?
+    var didReplace: (() -> Void)?
 
     var range: NSRange { text.range }
     var content: String { text.content }
@@ -27,6 +28,7 @@ private final class ClientBuffer: @MainActor Buffer {
     func replace(range: NSRange, with content: String) throws(BufferAccessFailure) {
         guard range.location > 0 else { throw .modificationForbidden(in: range) }
         try text.replace(range: range, with: content)
+        didReplace?()
     }
     func modifying<T>(affectedRange: NSRange, _ block: () -> T) throws(BufferAccessFailure) -> T {
         try text.modifying(affectedRange: affectedRange, block)
@@ -84,6 +86,33 @@ final class CustomRecordingTests: XCTestCase {
             throw RecordingTests.Stop.cancel
         }) { XCTAssertEqual($0 as? RecordingTests.Stop, .cancel) }
         XCTAssertTrue(refused)
+        XCTAssertEqual(buffer.content, "ab")
+        XCTAssertFalse(buffer.undoManager!.canUndo)
+    }
+
+    func testReplacingWithIdenticalTextStillPrecedesTheCallback() throws {
+        let base = ClientBuffer()
+        let buffer = Undoable(base)
+        base.didReplace = {
+            base.didReplace = nil
+            try! buffer.insert("Y", at: 0)
+        }
+        try buffer.recordingChanges {
+            try buffer.replace(range: NSRange(location: 1, length: 1), with: "b")
+        }
+        XCTAssertEqual(buffer.content, "Yab")
+        buffer.undo()
+        XCTAssertEqual(buffer.content, "ab")
+        buffer.redo()
+        XCTAssertEqual(buffer.content, "Yab")
+    }
+
+    func testClientVetoOnlyReversesEarlierSuccessfulWrites() {
+        let buffer = Undoable(ClientBuffer())
+        XCTAssertThrowsError(try buffer.recordingChanges {
+            try buffer.insert("X", at: 2)
+            try buffer.replace(range: NSRange(location: 0, length: 1), with: "too long")
+        }) { XCTAssertTrue($0 is BufferAccessFailure) }
         XCTAssertEqual(buffer.content, "ab")
         XCTAssertFalse(buffer.undoManager!.canUndo)
     }

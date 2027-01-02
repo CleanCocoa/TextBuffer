@@ -14,35 +14,31 @@ extension Undoable {
     final class Recording {
         var edits: [Inverse] = []
         private var checkpoint: Content?
-        private var pending: Inverse?
 
         func apply(_ inverse: Inverse, to base: Base,
                    _ change: () throws(BufferAccessFailure) -> Void) throws(BufferAccessFailure) {
             reconcile(base)
-            let outer = pending
-            pending = inverse
-            defer { pending = outer }
-            try change()
-            if let pending { edits.append(pending) }
-            if checkpoint != nil { checkpoint = base.content }
+            // Clients notify after writing but before returning. Reserve the
+            // inverse first, even if a replacement leaves the text unchanged.
+            let index = edits.count
+            edits.append(inverse)
+            checkpoint = nil
+            defer { if Content.self == String.self { checkpoint = base.content } }
+            do {
+                try change()
+            } catch {
+                edits.remove(at: index)
+                throw error
+            }
         }
 
-        // A client can call back before its write returns. Record the narrow
-        // inverse as soon as the write becomes visible. Only unannounced
-        // writes through a direct reference require a whole string restore.
+        // Preserve unannounced changes between calls through this wrapper.
         func reconcile(_ base: Base) {
-            guard Content.self == String.self else {
-                // Opaque content has no equality requirement. Its callbacks
-                // must notify after applying the change.
-                if let pending { edits.append(pending) }
-                pending = nil
-                return
-            }
+            guard Content.self == String.self else { return }
             let current = base.content
             if let previous = checkpoint, let before = previous as? String,
                let after = current as? String, !before.utf8.elementsEqual(after.utf8) {
-                edits.append(pending ?? .replace(base.range, previous))
-                pending = nil
+                edits.append(.replace(base.range, previous))
             }
             checkpoint = current
         }
