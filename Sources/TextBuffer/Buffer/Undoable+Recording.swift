@@ -1,4 +1,7 @@
 import Foundation
+#if os(macOS)
+import AppKit
+#endif
 
 extension Undoable {
     final class Recording {
@@ -9,6 +12,9 @@ extension Undoable {
         case insert(Content, at: Int)
         case delete(NSRange)
         case replace(NSRange, Content)
+        #if os(macOS)
+        case attributed(NSRange, NSAttributedString)
+        #endif
     }
 
     /// Record synchronous edits through this wrapper as one undo step.
@@ -18,6 +24,11 @@ extension Undoable {
     /// Registration pauses on that manager, so finish the batch before
     /// starting another one or editing a different target. Custom buffers
     /// must accept the inverse of each successful mutation.
+    ///
+    /// For NSTextViewBuffer, finish input composition first and use the same
+    /// manager as the view when native undo is enabled. Processed storage
+    /// edits include formatting and attachments. A surrounding editing group
+    /// can delay notifications, so keep its boundaries outside this call.
     public func recordingChanges<T>(_ body: () throws -> T) throws -> T {
         guard let manager = undoManager, manager.isUndoRegistrationEnabled else {
             throw BufferAccessFailure.modificationForbidden(in: range)
@@ -39,6 +50,20 @@ extension Undoable {
     }
 
     private func capture<T>(_ history: Recording, _ body: () throws -> T) throws -> T {
+        #if os(macOS)
+        if let view = (base as? NSTextViewBuffer)?.textView {
+            guard !view.hasMarkedText(), let storage = view.textStorage,
+                  !view.allowsUndo || view.undoManager?.isUndoRegistrationEnabled != true else {
+                throw BufferAccessFailure.modificationForbidden(in: range)
+            }
+            // Only the shared manager is paused. Capture the actual processed
+            // edits instead of also logging the wrapper's plain text inverses.
+            let observer = TextStorageHistory(storage: storage) { span, text in
+                history.edits.append(.attributed(span, text))
+            }
+            return try observer.capture(body)
+        }
+        #endif
         recording = history
         defer { recording = nil }
         return try body()
@@ -48,6 +73,15 @@ extension Undoable {
         var opposite: [Inverse] = []
         for edit in edits.reversed() {
             switch edit {
+            #if os(macOS)
+            case let .attributed(range, text):
+                guard let storage = (base as? NSTextViewBuffer)?.textView.textStorage else {
+                    throw BufferAccessFailure.modificationForbidden(in: range)
+                }
+                let old = storage.attributedSubstring(from: range)
+                storage.replaceCharacters(in: range, with: text)
+                opposite.append(.attributed(NSRange(location: range.location, length: text.length), old))
+            #endif
             case let .insert(text, location):
                 try base.insert(text, at: location)
                 opposite.append(.delete(NSRange(location: location, length: text.length)))
