@@ -33,6 +33,36 @@ print(buffer.content) // "Hi, World!"
 > It removes all registered undo actions from its ``Undoable/undoManager`` on deinitialization
 > to avoid crashes from dangling `unowned` references.
 
+### Recording a batch that might fail
+
+Use ``Undoable/recordingChanges(_:)`` when a command can fail partway through.
+Include synchronous callbacks by writing through the same wrapper.
+
+```swift
+let editor = Undoable(MutableStringBuffer("ab"))
+func callback() throws { try editor.insert("Y", at: 0) }
+
+try editor.recordingChanges {
+    try editor.insert("X", at: 1)
+    try callback()
+}
+editor.undo() // "ab"
+editor.redo() // "YaXb"
+```
+
+A thrown error restores the original text and selection and preserves earlier Redo.
+Keep one enabled undo manager dedicated to this buffer. Recording pauses registration
+on the entire manager. Start the next batch after this one returns. A text view
+must finish input composition first and share the manager if native undo is enabled.
+
+Existing buffer types need no new conformance. Apply each edit before notifying
+observers, accept the corresponding inverse, and handle refusal of new writes
+during replay. Always use the wrapper for edits. String buffers compare text
+between writes to catch changes through other references. Restoring those changes
+can require replacing the whole string. Custom content types can only record
+wrapper writes. The Mac text view adapter copies the formatted document once
+and captures the changes processed by text storage, including attachments.
+
 ## OperationLog-Based: TransferableUndoable and SendableRopeBuffer
 
 ``OperationLog`` records each mutation as a ``BufferOperation`` value. Undo and redo work by

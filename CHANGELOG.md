@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- `Undoable.recordingChanges(_:)` groups edits and synchronous callback writes into one undo step. Throw to restore text and selection while keeping earlier Redo. Use an enabled manager dedicated to this buffer.
+
 ### Fixed
 
 - Undo no longer damages the text after an edit through a `TransferableUndoable` inside its own `modifying(affectedRange:_:)` block. The edit was recorded twice. Keep direct base edits within the announced range. Wrapper edits can also extend it.
