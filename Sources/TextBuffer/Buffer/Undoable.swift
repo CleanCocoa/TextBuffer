@@ -49,7 +49,16 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
     public typealias Content = Base.Content
 
     let base: Base
-    var recording: Recording?
+    var phase: Phase = .idle
+
+    private func prepareEdit(_ range: NSRange) throws(BufferAccessFailure) -> Recording? {
+        try base.validateBeforeCapture(range)
+        switch phase {
+        case .idle: return nil
+        case .recording(let history): return history
+        case .replaying: throw .modificationForbidden(in: range)
+        }
+    }
 
     public var content: Base.Content { base.content }
     public var range: Base.Range { base.range }
@@ -146,7 +155,7 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
     }
 
     public func delete(in deletedRange: Base.Range) throws(BufferAccessFailure) {
-        try base.validateBeforeCapture(deletedRange)
+        let recording = try prepareEdit(deletedRange)
         guard let undoManager
         else { preconditionFailure("Undoable buffer used without UndoManager") }
 
@@ -173,7 +182,7 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
     }
 
     public func replace(range replacementRange: Base.Range, with content: Base.Content) throws(BufferAccessFailure) {
-        try base.validateBeforeCapture(replacementRange)
+        let recording = try prepareEdit(replacementRange)
         guard let undoManager
         else { preconditionFailure("Undoable buffer used without UndoManager") }
 
@@ -201,7 +210,7 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
     }
 
     public func insert(_ content: Base.Content, at location: Base.Location) throws(BufferAccessFailure) {
-        try base.validateBeforeCapture(NSRange(location: location, length: 0))
+        let recording = try prepareEdit(NSRange(location: location, length: 0))
         guard let undoManager
         else { preconditionFailure("Undoable buffer used without UndoManager") }
 
@@ -236,7 +245,7 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
     ///
     /// - Throws: ``BufferAccessFailure`` if changes to `affectedRange` are not permitted.
     public func modifying<T>(affectedRange: NSRange, _ block: () -> T) throws(BufferAccessFailure) -> T {
-        try base.validateBeforeCapture(affectedRange)
+        _ = try prepareEdit(affectedRange)
         guard let undoManager else {
             assertionFailure("Undoable buffer used without UndoManager")
             return try base.modifying(affectedRange: affectedRange, block)

@@ -66,4 +66,25 @@ final class CustomRecordingTests: XCTestCase {
         }) { XCTAssertEqual($0 as? RecordingTests.Stop, .cancel) }
         XCTAssertEqual(buffer.content, "ab")
     }
+
+    func testRollbackRejectsNewWritesFromClientCallbacks() {
+        let base = ClientBuffer()
+        let buffer = Undoable(base)
+        var refused = false
+        base.didInsert = {
+            base.didInsert = nil
+            do {
+                try buffer.insert("Y", at: 0)
+            } catch {
+                refused = true
+            }
+        }
+        XCTAssertThrowsError(try buffer.recordingChanges {
+            try buffer.delete(in: NSRange(location: 0, length: 1))
+            throw RecordingTests.Stop.cancel
+        }) { XCTAssertEqual($0 as? RecordingTests.Stop, .cancel) }
+        XCTAssertTrue(refused)
+        XCTAssertEqual(buffer.content, "ab")
+        XCTAssertFalse(buffer.undoManager!.canUndo)
+    }
 }

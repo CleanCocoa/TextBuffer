@@ -4,11 +4,16 @@ import AppKit
 #endif
 
 extension Undoable {
+    enum Phase {
+        case idle
+        case recording(Recording)
+        case replaying
+    }
+
     @MainActor
     final class Recording {
         var edits: [Inverse] = []
         private var checkpoint: Content?
-
         private var pending: Inverse?
 
         func apply(_ inverse: Inverse, to base: Base,
@@ -58,7 +63,9 @@ extension Undoable {
     /// Keep a dedicated, enabled undo manager for the duration of the call.
     /// Registration pauses on that manager, so finish the batch before
     /// starting another one or editing a different target. Custom buffers
-    /// must accept the inverse of each successful mutation.
+    /// must accept the inverse of each successful mutation. Notify observers
+    /// after a successful write. During rollback, Undo and Redo, callbacks
+    /// must handle refusal of new writes through this wrapper.
     ///
     /// For NSTextViewBuffer, finish input composition first and use the same
     /// manager as the view when native undo is enabled. Processed storage
@@ -109,16 +116,18 @@ extension Undoable {
             return try observer.capture(body)
         }
         #endif
-        recording = history
+        phase = .recording(history)
         history.reconcile(base)
         defer {
             history.reconcile(base)
-            recording = nil
+            phase = .idle
         }
         return try body()
     }
 
     private func replay(_ edits: [Inverse], selection: NSRange) throws -> [Inverse] {
+        phase = .replaying
+        defer { phase = .idle }
         var opposite: [Inverse] = []
         for edit in edits.reversed() {
             switch edit {
