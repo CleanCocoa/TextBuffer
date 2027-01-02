@@ -96,7 +96,7 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
     // Track the suffix length because direct edits can move the right edge.
     private final class Scope {
         var original: String
-        var direct: DirectSpan?
+        var directSpans: [DirectSpan] = []
         var start: Int
         var suffix: Int
 
@@ -131,35 +131,59 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
         var start: Int
         var suffix: Int
         var text: String
+
+        mutating func apply(_ edit: BufferOperation) {
+            let (location, old, new) = edit.replacement
+            let end = location + old.utf16.count
+            let directEnd = start + text.utf16.count
+            let delta = new.utf16.count - old.utf16.count
+            if end <= start {
+                start += delta
+            } else if location >= directEnd {
+                suffix += delta
+            } else {
+                // A replacement across a boundary absorbs the overlapping
+                // part of this span, leaving the opposite edge anchored.
+                let overlap = NSRange(location: max(0, location - start),
+                                      length: min(end, directEnd) - max(location, start))
+                text = (text as NSString).replacingCharacters(in: overlap, with: new)
+                start = min(start, location)
+                suffix -= max(0, end - directEnd)
+            }
+        }
     }
 
     private func record(_ edit: BufferOperation) {
         log.record(edit)
-        guard let scope, var direct = scope.direct else { return }
-        let (location, old, new) = edit.replacement
-        let delta = new.utf16.count - old.utf16.count
-        if location + old.utf16.count <= direct.start {
-            direct.start += delta
-        } else if location >= direct.start + direct.text.utf16.count {
-            direct.suffix += delta
-        } else {
-            // Update the checkpoint for a write crossing either boundary.
-            direct.start = min(direct.start, location)
-            direct.suffix = min(direct.suffix, base.range.length - location - new.utf16.count)
-            let span = NSRange(location: direct.start, length: base.range.length - direct.start - direct.suffix)
-            direct.text = (base.content as NSString).substring(with: span)
+        guard let scope else { return }
+        for index in scope.directSpans.indices {
+            scope.directSpans[index].apply(edit)
         }
-        scope.direct = direct
     }
 
     private func recordDirectChanges(in scope: Scope) throws(BufferAccessFailure) {
-        guard let direct = scope.direct else { return }
+        guard var direct = scope.directSpans.popLast() else { return }
+        defer { scope.directSpans.append(direct) }
         let live = NSRange(location: direct.start, length: base.range.length - direct.start - direct.suffix)
         let current = try base.contentForUndo(in: live)
         guard !direct.text.utf8.elementsEqual(current.utf8) else { return }
         let old = NSRange(location: direct.start, length: direct.text.utf16.count)
-        log.record(BufferOperation(kind: .replace(range: old, oldContent: direct.text, newContent: current)))
-        scope.direct?.text = current
+        record(BufferOperation(kind: .replace(range: old, oldContent: direct.text, newContent: current)))
+        direct.text = current
+    }
+
+    private func modify<T>(in scope: Scope, range: NSRange, _ block: () -> T) throws(BufferAccessFailure) -> T {
+        #if os(macOS)
+        if base is NSTextViewBuffer {
+            let text = try base.contentForUndo(in: range)
+            scope.directSpans.append(DirectSpan(start: range.location, suffix: base.range.length - range.endLocation, text: text))
+            defer { scope.directSpans.removeLast() }
+            let result = try base.modifying(affectedRange: range, block)
+            try recordDirectChanges(in: scope)
+            return result
+        }
+        #endif
+        return try base.modifying(affectedRange: range, block)
     }
 
     /// Treats `block` as a single undoable action group. Without a text change it leaves the history alone.
@@ -168,9 +192,7 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
     /// For edits outside it, use only this wrapper so each edit can be replayed.
     public func modifying<T>(affectedRange: NSRange, _ block: () -> T) throws(BufferAccessFailure) -> T {
         try prepareEdit(affectedRange)
-        if scope != nil {
-            return try base.modifying(affectedRange: affectedRange, block)
-        }
+        if let scope { return try modify(in: scope, range: affectedRange, block) }
         let needsAutoGroup = !log.isGrouping
         if needsAutoGroup {
             log.beginUndoGroup(selectionBefore: base.selectedRange)
@@ -180,16 +202,10 @@ public final class TransferableUndoable<Base>: @MainActor Buffer where Base: Buf
         }
         let capture = Scope(original: try base.contentForUndo(in: affectedRange),
                             start: affectedRange.location, suffix: base.range.length - affectedRange.endLocation)
-        #if os(macOS)
-        if base is NSTextViewBuffer {
-            capture.direct = DirectSpan(start: capture.start, suffix: capture.suffix, text: capture.original)
-        }
-        #endif
         let recordedBefore = log.openOperationCount
         scope = capture
         defer { scope = nil }
-        let result = try base.modifying(affectedRange: affectedRange, block)
-        try recordDirectChanges(in: capture)
+        let result = try modify(in: capture, range: affectedRange, block)
         let before = NSRange(location: capture.start, length: capture.original.utf16.count)
         let after = NSRange(location: capture.start, length: base.range.length - capture.suffix - capture.start)
         let newContent = try base.contentForUndo(in: after)

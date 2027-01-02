@@ -32,6 +32,28 @@ final class MixedViewHistoryTests: XCTestCase {
         XCTAssertEqual(storage.attribute(.foregroundColor, at: 2, effectiveRange: nil) as? NSColor, .red)
     }
 
+    func testNestedDirectDeletionHasItsOwnAnnouncedSpan() throws {
+        let base = textView("abcde")
+        let storage = try XCTUnwrap(base.textView.textStorage)
+        storage.addAttribute(.foregroundColor, value: NSColor.red, range: NSRange(location: 1, length: 1))
+        let buffer = TransferableUndoable(base)
+        buffer.insertionLocation = 0
+        let first = NSRange(location: 0, length: 1)
+        let last = NSRange(location: 3, length: 2)
+        try buffer.modifying(affectedRange: first) {
+            try! base.replace(range: first, with: "x")
+            try! buffer.modifying(affectedRange: last) {
+                try! base.delete(in: last)
+            }
+        }
+        XCTAssertEqual(buffer.content, "xbc")
+        buffer.undo()
+        XCTAssertEqual(buffer.content, "abcde")
+        XCTAssertEqual(storage.attribute(.foregroundColor, at: 1, effectiveRange: nil) as? NSColor, .red)
+        buffer.redo()
+        XCTAssertEqual(buffer.content, "xbc")
+    }
+
     private func checkMixedEdits(delayed: Bool) throws {
         let base = textView("acb")
         let storage = try XCTUnwrap(base.textView.textStorage)
