@@ -12,9 +12,7 @@ extension Undoable {
         // Client buffers may call back into the wrapper before or after their
         // own write. At each handoff, capture any write already visible.
         func begin(in base: Base) -> Int {
-            if !(base is MutableStringBuffer || base is RopeBuffer) {
-                reconcile(base)
-            }
+            reconcile(base)
             return edits.count
         }
 
@@ -28,7 +26,8 @@ extension Undoable {
             }
         }
 
-        private func reconcile(_ base: Base) {
+        func reconcile(_ base: Base) {
+            guard Content.self == String.self else { return }
             let current = base.content
             if let previous = checkpoint {
                 if let before = previous as? String, let after = current as? String,
@@ -96,7 +95,11 @@ extension Undoable {
         }
         #endif
         recording = history
-        defer { recording = nil }
+        history.reconcile(base)
+        defer {
+            history.reconcile(base)
+            recording = nil
+        }
         return try body()
     }
 

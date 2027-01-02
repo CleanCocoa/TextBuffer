@@ -42,4 +42,31 @@ final class RecordingTests: XCTestCase {
         buffer.redo()
         XCTAssertEqual(Array(buffer.content.utf16), [101, 769, 98, 33])
     }
+
+    func testDirectCallbackEditsAroundWrapperWriteKeepTheirOrder() throws {
+        let base = MutableStringBuffer("ab")
+        let buffer = Undoable(base)
+        try buffer.recordingChanges {
+            try base.insert("!", at: 2)
+            try buffer.insert("X", at: 1)
+            try base.insert("Y", at: 0)
+        }
+        XCTAssertEqual(buffer.content, "YaXb!")
+        buffer.undo()
+        XCTAssertEqual(buffer.content, "ab")
+        buffer.redo()
+        XCTAssertEqual(buffer.content, "YaXb!")
+    }
+
+    func testThrowAfterDirectCallbackRollsBackBeforeReturning() throws {
+        let base = RopeBuffer("ab")
+        let buffer = Undoable(base)
+        XCTAssertThrowsError(try buffer.recordingChanges {
+            try buffer.insert("X", at: 1)
+            try base.insert("Y", at: 0)
+            throw Stop.cancel
+        }) { XCTAssertEqual($0 as? Stop, .cancel) }
+        XCTAssertEqual(buffer.content, "ab")
+        XCTAssertFalse(buffer.undoManager!.canUndo)
+    }
 }
