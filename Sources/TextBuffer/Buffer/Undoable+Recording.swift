@@ -7,6 +7,7 @@ extension Undoable {
     enum Phase {
         case idle
         case recording(Recording)
+        case observingStorage
         case replaying
     }
 
@@ -57,6 +58,9 @@ extension Undoable {
     /// On error restore text and selection without discarding earlier Redo.
     ///
     /// Keep a dedicated, enabled undo manager for the duration of the call.
+    /// Nested recording throws before running its body. While recording or
+    /// replaying, this wrapper ignores undo() and redo(). Do not drive the
+    /// manager directly until the operation returns.
     /// Registration pauses on that manager, so finish the batch before
     /// starting another one or editing a different target. Custom buffers
     /// must accept the inverse of each successful mutation. Notify observers
@@ -109,6 +113,8 @@ extension Undoable {
             let observer = TextStorageHistory(storage: storage) { span, text in
                 history.edits.append(.attributed(span, text))
             }
+            phase = .observingStorage
+            defer { phase = .idle }
             return try observer.capture(body)
         }
         #endif

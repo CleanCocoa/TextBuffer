@@ -5,6 +5,24 @@ import XCTest
 
 @MainActor
 final class TextViewRecordingTests: XCTestCase {
+    func testUndoCannotConsumePreviousViewEditDuringRecording() throws {
+        let view = NSTextView()
+        view.string = "ab"
+        let manager = UndoManager()
+        manager.groupsByEvent = false
+        let buffer = Undoable(NSTextViewBuffer(textView: view), undoManager: manager)
+        try buffer.recordingChanges { try buffer.insert("!", at: 2) }
+        try buffer.recordingChanges {
+            try buffer.insert("X", at: 0)
+            buffer.undo()
+        }
+        XCTAssertEqual(view.string, "Xab!")
+        buffer.undo()
+        XCTAssertEqual(view.string, "ab!")
+        buffer.undo()
+        XCTAssertEqual(view.string, "ab")
+    }
+
     func testRollbackRestoresColourAppliedByALaterStorageObserver() throws {
         let view = NSTextView()
         view.string = "ab"

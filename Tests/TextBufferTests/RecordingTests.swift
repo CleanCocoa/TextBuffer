@@ -5,6 +5,48 @@ import XCTest
 final class RecordingTests: XCTestCase {
     enum Stop: Error { case cancel }
 
+    func testUndoDuringRecording() throws {
+        let buffer = Undoable(MutableStringBuffer("ab"))
+        try buffer.insert("!", at: 2)
+        XCTAssertThrowsError(try buffer.recordingChanges {
+            try buffer.insert("X", at: 0)
+            buffer.undo()
+            throw Stop.cancel
+        })
+        XCTAssertEqual(buffer.content, "ab!")
+        buffer.undo()
+        XCTAssertEqual(buffer.content, "ab")
+    }
+
+    func testRedoDuringRecording() throws {
+        let buffer = Undoable(MutableStringBuffer("ab"))
+        try buffer.insert("!", at: 2)
+        buffer.undo()
+        XCTAssertThrowsError(try buffer.recordingChanges {
+            try buffer.insert("X", at: 0)
+            buffer.redo()
+            throw Stop.cancel
+        })
+        XCTAssertEqual(buffer.content, "ab")
+        buffer.redo()
+        XCTAssertEqual(buffer.content, "ab!")
+    }
+
+    func testNestedRecordingIsRefusedWithoutLosingOuterEdits() throws {
+        let buffer = Undoable(MutableStringBuffer("ab"))
+        try buffer.recordingChanges {
+            try buffer.insert("X", at: 0)
+            XCTAssertThrowsError(try buffer.recordingChanges { XCTFail("Nested body ran") }) {
+                XCTAssertTrue($0 is BufferAccessFailure)
+            }
+            try buffer.insert("Y", at: 0)
+        }
+        buffer.undo()
+        XCTAssertEqual(buffer.content, "ab")
+        buffer.redo()
+        XCTAssertEqual(buffer.content, "YXab")
+    }
+
     func testOneUndoIncludesCallbackAndRedoRestoresFinalSelection() throws {
         let buffer = Undoable(MutableStringBuffer("ab"))
         func callback() throws { try buffer.insert("Y", at: 0) }

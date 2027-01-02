@@ -54,7 +54,7 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
     private func prepareEdit(_ range: NSRange) throws(BufferAccessFailure) -> Recording? {
         try base.validateBeforeCapture(range)
         switch phase {
-        case .idle: return nil
+        case .idle, .observingStorage: return nil
         case .recording(let history): return history
         case .replaying: throw .modificationForbidden(in: range)
         }
@@ -313,12 +313,14 @@ extension Undoable {
     }
 
     public func undo() {
+        guard case .idle = phase else { return }
         assert(undoManager != nil,
                "Undoable buffer used without UndoManager")
         undoManager?.undoNestedGroup()
     }
 
     public func redo() {
+        guard case .idle = phase else { return }
         assert(undoManager != nil,
                "Undoable buffer used without UndoManager")
         undoManager?.redo()
