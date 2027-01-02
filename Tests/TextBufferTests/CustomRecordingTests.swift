@@ -1,0 +1,53 @@
+import TextBuffer
+import XCTest
+
+/// A client buffer which can synchronously notify its owner before returning.
+@MainActor
+private final class ClientBuffer: @MainActor Buffer {
+    private let text = MutableStringBuffer("ab")
+    var didInsert: (() -> Void)?
+
+    var range: NSRange { text.range }
+    var content: String { text.content }
+    var selectedRange: NSRange {
+        get { text.selectedRange }
+        set { text.selectedRange = newValue }
+    }
+    func content(in range: NSRange) throws(BufferAccessFailure) -> String {
+        try text.content(in: range)
+    }
+    func unsafeCharacter(at location: Int) -> String { text.unsafeCharacter(at: location) }
+    func insert(_ content: String, at location: Int) throws(BufferAccessFailure) {
+        try text.insert(content, at: location)
+        didInsert?()
+    }
+    func delete(in range: NSRange) throws(BufferAccessFailure) {
+        try text.delete(in: range)
+    }
+    func replace(range: NSRange, with content: String) throws(BufferAccessFailure) {
+        try text.replace(range: range, with: content)
+    }
+    func modifying<T>(affectedRange: NSRange, _ block: () -> T) throws(BufferAccessFailure) -> T {
+        try text.modifying(affectedRange: affectedRange, block)
+    }
+}
+
+@MainActor
+final class CustomRecordingTests: XCTestCase {
+    func testClientNotifiesOwnerBeforeInsertReturns() throws {
+        let base = ClientBuffer()
+        let buffer = Undoable(base)
+        base.didInsert = {
+            base.didInsert = nil
+            try! buffer.insert("Y", at: 0)
+        }
+        try buffer.recordingChanges {
+            try buffer.insert("X", at: 1)
+        }
+        XCTAssertEqual(buffer.content, "YaXb")
+        buffer.undo()
+        XCTAssertEqual(buffer.content, "ab")
+        buffer.redo()
+        XCTAssertEqual(buffer.content, "YaXb")
+    }
+}

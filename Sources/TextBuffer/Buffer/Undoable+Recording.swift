@@ -4,8 +4,39 @@ import AppKit
 #endif
 
 extension Undoable {
+    @MainActor
     final class Recording {
         var edits: [Inverse] = []
+        private var checkpoint: Content?
+
+        // Client buffers may call back into the wrapper before or after their
+        // own write. At each handoff, capture any write already visible.
+        func begin(in base: Base) -> Int {
+            if !(base is MutableStringBuffer || base is RopeBuffer) {
+                reconcile(base)
+            }
+            return edits.count
+        }
+
+        func finish(_ edit: Inverse, in base: Base, since start: Int) {
+            if edits.count == start {
+                edits.append(edit)
+                if checkpoint != nil { checkpoint = base.content }
+            } else {
+                // A nested edit already accounted for part of this call.
+                reconcile(base)
+            }
+        }
+
+        private func reconcile(_ base: Base) {
+            let current = base.content
+            if let previous = checkpoint {
+                if let before = previous as? String, let after = current as? String,
+                   before.utf8.elementsEqual(after.utf8) { return }
+                edits.append(.replace(base.range, previous))
+            }
+            checkpoint = current
+        }
     }
 
     enum Inverse {

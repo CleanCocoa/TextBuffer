@@ -153,10 +153,11 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
         let oldContent = try base.contentForUndo(in: deletedRange)
         let oldSelection = self.isRestoringSelection ? base.selectedRange : nil
 
+        let start = recording?.begin(in: base)
         try base.delete(in: deletedRange)
 
-        if let recording {
-            recording.edits.append(.insert(oldContent, at: deletedRange.location))
+        if let recording, let start {
+            recording.finish(.insert(oldContent, at: deletedRange.location), in: base, since: start)
             return
         }
         undoManager.beginUndoGrouping()
@@ -179,11 +180,12 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
         let oldContent = try base.contentForUndo(in: replacementRange)
         let oldSelection = self.isRestoringSelection ? base.selectedRange : nil
 
+        let start = recording?.begin(in: base)
         try base.replace(range: replacementRange, with: content)
 
         let newRange = NSRange(location: replacementRange.location, length: content.length)
-        if let recording {
-            recording.edits.append(.replace(newRange, oldContent))
+        if let recording, let start {
+            recording.finish(.replace(newRange, oldContent), in: base, since: start)
             return
         }
         undoManager.beginUndoGrouping()
@@ -205,11 +207,12 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
 
         let oldSelection = self.isRestoringSelection ? base.selectedRange : nil
 
+        let start = recording?.begin(in: base)
         try base.insert(content, at: location)
 
         let newRange = NSRange(location: location, length: content.length)
-        if let recording {
-            recording.edits.append(.delete(newRange))
+        if let recording, let start {
+            recording.finish(.delete(newRange), in: base, since: start)
             return
         }
         undoManager.beginUndoGrouping()
