@@ -49,6 +49,7 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
     public typealias Content = Base.Content
 
     let base: Base
+    var recording: Recording?
 
     public var content: Base.Content { base.content }
     public var range: Base.Range { base.range }
@@ -154,6 +155,10 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
 
         try base.delete(in: deletedRange)
 
+        if let recording {
+            recording.edits.append(.insert(oldContent, at: deletedRange.location))
+            return
+        }
         undoManager.beginUndoGrouping()
         undoManager.registerUndo(withTarget: self) { undoableBuffer in
             try? undoableBuffer.insert(oldContent, at: deletedRange.location)
@@ -177,6 +182,10 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
         try base.replace(range: replacementRange, with: content)
 
         let newRange = NSRange(location: replacementRange.location, length: content.length)
+        if let recording {
+            recording.edits.append(.replace(newRange, oldContent))
+            return
+        }
         undoManager.beginUndoGrouping()
         undoManager.registerUndo(withTarget: self) { undoableBuffer in
             try? undoableBuffer.replace(range: newRange, with: oldContent)
@@ -199,6 +208,10 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
         try base.insert(content, at: location)
 
         let newRange = NSRange(location: location, length: content.length)
+        if let recording {
+            recording.edits.append(.delete(newRange))
+            return
+        }
         undoManager.beginUndoGrouping()
         undoManager.registerUndo(withTarget: self) { undoableBuffer in
             try? undoableBuffer.delete(in: newRange)
