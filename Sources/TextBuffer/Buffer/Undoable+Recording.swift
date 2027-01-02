@@ -9,30 +9,35 @@ extension Undoable {
         var edits: [Inverse] = []
         private var checkpoint: Content?
 
-        // Client buffers may call back into the wrapper before or after their
-        // own write. At each handoff, capture any write already visible.
-        func begin(in base: Base) -> Int {
+        private var pending: Inverse?
+
+        func apply(_ inverse: Inverse, to base: Base,
+                   _ change: () throws(BufferAccessFailure) -> Void) throws(BufferAccessFailure) {
             reconcile(base)
-            return edits.count
+            let outer = pending
+            pending = inverse
+            defer { pending = outer }
+            try change()
+            if let pending { edits.append(pending) }
+            if checkpoint != nil { checkpoint = base.content }
         }
 
-        func finish(_ edit: Inverse, in base: Base, since start: Int) {
-            if edits.count == start {
-                edits.append(edit)
-                if checkpoint != nil { checkpoint = base.content }
-            } else {
-                // A nested edit already accounted for part of this call.
-                reconcile(base)
-            }
-        }
-
+        // A client can call back before its write returns. Record the narrow
+        // inverse as soon as the write becomes visible. Only unannounced
+        // writes through a direct reference require a whole string restore.
         func reconcile(_ base: Base) {
-            guard Content.self == String.self else { return }
+            guard Content.self == String.self else {
+                // Opaque content has no equality requirement. Its callbacks
+                // must notify after applying the change.
+                if let pending { edits.append(pending) }
+                pending = nil
+                return
+            }
             let current = base.content
-            if let previous = checkpoint {
-                if let before = previous as? String, let after = current as? String,
-                   before.utf8.elementsEqual(after.utf8) { return }
-                edits.append(.replace(base.range, previous))
+            if let previous = checkpoint, let before = previous as? String,
+               let after = current as? String, !before.utf8.elementsEqual(after.utf8) {
+                edits.append(pending ?? .replace(base.range, previous))
+                pending = nil
             }
             checkpoint = current
         }

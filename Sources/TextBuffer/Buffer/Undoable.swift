@@ -153,13 +153,13 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
         let oldContent = try base.contentForUndo(in: deletedRange)
         let oldSelection = self.isRestoringSelection ? base.selectedRange : nil
 
-        let start = recording?.begin(in: base)
+        if let recording {
+            return try recording.apply(.insert(oldContent, at: deletedRange.location), to: base) { () throws(BufferAccessFailure) in
+                try base.delete(in: deletedRange)
+            }
+        }
         try base.delete(in: deletedRange)
 
-        if let recording, let start {
-            recording.finish(.insert(oldContent, at: deletedRange.location), in: base, since: start)
-            return
-        }
         undoManager.beginUndoGrouping()
         undoManager.registerUndo(withTarget: self) { undoableBuffer in
             try? undoableBuffer.insert(oldContent, at: deletedRange.location)
@@ -180,14 +180,14 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
         let oldContent = try base.contentForUndo(in: replacementRange)
         let oldSelection = self.isRestoringSelection ? base.selectedRange : nil
 
-        let start = recording?.begin(in: base)
+        let newRange = NSRange(location: replacementRange.location, length: content.length)
+        if let recording {
+            return try recording.apply(.replace(newRange, oldContent), to: base) { () throws(BufferAccessFailure) in
+                try base.replace(range: replacementRange, with: content)
+            }
+        }
         try base.replace(range: replacementRange, with: content)
 
-        let newRange = NSRange(location: replacementRange.location, length: content.length)
-        if let recording, let start {
-            recording.finish(.replace(newRange, oldContent), in: base, since: start)
-            return
-        }
         undoManager.beginUndoGrouping()
         undoManager.registerUndo(withTarget: self) { undoableBuffer in
             try? undoableBuffer.replace(range: newRange, with: oldContent)
@@ -207,14 +207,14 @@ public final class Undoable<Base>: @MainActor Buffer where Base: Buffer, Base.Ra
 
         let oldSelection = self.isRestoringSelection ? base.selectedRange : nil
 
-        let start = recording?.begin(in: base)
+        let newRange = NSRange(location: location, length: content.length)
+        if let recording {
+            return try recording.apply(.delete(newRange), to: base) { () throws(BufferAccessFailure) in
+                try base.insert(content, at: location)
+            }
+        }
         try base.insert(content, at: location)
 
-        let newRange = NSRange(location: location, length: content.length)
-        if let recording, let start {
-            recording.finish(.delete(newRange), in: base, since: start)
-            return
-        }
         undoManager.beginUndoGrouping()
         undoManager.registerUndo(withTarget: self) { undoableBuffer in
             try? undoableBuffer.delete(in: newRange)

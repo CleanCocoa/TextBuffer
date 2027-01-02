@@ -25,6 +25,7 @@ private final class ClientBuffer: @MainActor Buffer {
         try text.delete(in: range)
     }
     func replace(range: NSRange, with content: String) throws(BufferAccessFailure) {
+        guard range.location > 0 else { throw .modificationForbidden(in: range) }
         try text.replace(range: range, with: content)
     }
     func modifying<T>(affectedRange: NSRange, _ block: () -> T) throws(BufferAccessFailure) -> T {
@@ -49,5 +50,20 @@ final class CustomRecordingTests: XCTestCase {
         XCTAssertEqual(buffer.content, "ab")
         buffer.redo()
         XCTAssertEqual(buffer.content, "YaXb")
+    }
+
+    func testRollbackKeepsTheProtectedPrefixOutsideBothInverses() {
+        let base = ClientBuffer()
+        let buffer = Undoable(base)
+        base.didInsert = {
+            base.didInsert = nil
+            try! buffer.insert("Y", at: 1)
+        }
+        XCTAssertThrowsError(try buffer.recordingChanges {
+            try buffer.insert("X", at: 1)
+            XCTAssertEqual(buffer.content, "aYXb")
+            throw RecordingTests.Stop.cancel
+        }) { XCTAssertEqual($0 as? RecordingTests.Stop, .cancel) }
+        XCTAssertEqual(buffer.content, "ab")
     }
 }
