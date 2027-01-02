@@ -21,9 +21,10 @@ final class TextStorageHistory: NSObject {
                            name: NSTextStorage.didProcessEditingNotification, object: storage)
         defer {
             center.removeObserver(self)
-            // An enclosing beginEditing() postpones notifications. Its editedRange
-            // can include writes from before this batch, so use our own baseline.
-            if !storage.editedMask.isEmpty, !previous.isEqual(to: storage) {
+            // A surrounding edit may delay notifications, or a later observer
+            // may change attributes after didProcess. AppKit clears editedMask
+            // before returning, so compare the final storage to our snapshot.
+            if !previous.isEqual(to: storage) {
                 record(NSRange(location: 0, length: storage.length), previous)
             }
         }

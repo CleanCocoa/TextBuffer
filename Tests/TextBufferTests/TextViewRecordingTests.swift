@@ -5,6 +5,28 @@ import XCTest
 
 @MainActor
 final class TextViewRecordingTests: XCTestCase {
+    func testRollbackRestoresColourAppliedByALaterStorageObserver() throws {
+        let view = NSTextView()
+        view.string = "ab"
+        let buffer = Undoable(NSTextViewBuffer(textView: view), undoManager: UndoManager())
+        let storage = try XCTUnwrap(view.textStorage)
+        let first = NSRange(location: 0, length: 1)
+        storage.addAttribute(.foregroundColor, value: NSColor.blue, range: first)
+        XCTAssertThrowsError(try buffer.recordingChanges {
+            let observer = NotificationCenter.default.addObserver(forName: NSTextStorage.didProcessEditingNotification, object: storage, queue: nil) { _ in
+                MainActor.assumeIsolated {
+                    view.textStorage!.addAttribute(.foregroundColor, value: NSColor.red, range: first)
+                }
+            }
+            defer { NotificationCenter.default.removeObserver(observer) }
+            try buffer.insert("!", at: 2)
+            XCTAssertEqual(storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, .red)
+            throw RecordingTests.Stop.cancel
+        })
+        XCTAssertEqual(storage.string, "ab")
+        XCTAssertEqual(storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, .blue)
+    }
+
     func testRollbackRestoresAttachmentAndAttributesInsideOuterEdit() throws {
         let view = NSTextView()
         let base = NSTextViewBuffer(textView: view)
